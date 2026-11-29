@@ -652,6 +652,12 @@ class TLSServer(ThreadingHTTPServer):
             os.set_inheritable(listen_fd, False)
             self.server_address = self.socket.getsockname()
 
+    def server_bind(self):
+        # HTTPServer.server_bind resolves socket.getfqdn(host): a reverse DNS lookup of
+        # 127.0.0.1 that hangs for a long time on macOS. The name is never used here.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+
     def get_request(self):
         sock, addr = self.socket.accept()
         sock.settimeout(30)  # handshake timeout

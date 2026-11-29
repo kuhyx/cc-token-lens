@@ -12,6 +12,7 @@ import http.client
 import http.server
 import shutil
 import signal
+import socketserver
 
 sys.path.insert(0, os.path.dirname(__file__))
 from helpers import FILES, fake_home, free_port  # noqa: E402
@@ -79,7 +80,12 @@ class EndToEnd(unittest.TestCase):
             def log_message(self, *a):
                 pass
 
-        self.up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Up)
+        class UpServer(http.server.ThreadingHTTPServer):
+            def server_bind(self):  # no getfqdn() reverse lookup (hangs on macOS)
+                socketserver.TCPServer.server_bind(self)
+                self.server_name, self.server_port = "localhost", self.server_address[1]
+
+        self.up = UpServer(("127.0.0.1", 0), Up)
         sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         sctx.load_cert_chain(self.up_cert, up_key)
         self.up.socket = sctx.wrap_socket(self.up.socket, server_side=True)
