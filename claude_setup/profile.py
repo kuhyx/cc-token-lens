@@ -17,6 +17,11 @@ Components (all on by default; pick with --only / --skip):
            memory, claude.ai connectors/plugins/skills sync, advisor tool, artifacts, away
            summaries, Claude in Chrome by default.
   deny     permissions.deny for tools we never use, so their definitions aren't sent.
+  continue a context cap (150k tokens, CC_CONTINUE_CAP) that stops the session and, without
+           spending a token, writes a handoff from the transcript and opens a fresh
+           `claude "Implement <handoff>"` in a new tab/window of whatever terminal you use
+           (tmux, screen, zellij, WezTerm, kitty, iTerm2, Terminal.app, Windows Terminal,
+           cmd, any Linux emulator; a background session if there is none).
 
 Each value below is only what the setup WRITES; `setup uninstall` puts back whatever was
 there before (if you haven't changed it since).
@@ -142,9 +147,13 @@ COMPONENTS = {
         "summary": f"deny {len(DENY_TOOLS)} tools we never use, so their definitions aren't sent",
         "deny": DENY_TOOLS,
     },
+    "continue": {
+        "summary": "stop at 150k context and continue in a fresh session in a new terminal tab (no tokens spent)",
+        "hooks": {"UserPromptSubmit": "{python} {gate}", "PreToolUse": "{python} {gate}"},
+    },
 }
 
-ORDER = ["proxy", "prompts", "wrapper", "lean", "deny"]
+ORDER = ["proxy", "prompts", "wrapper", "lean", "deny", "continue"]
 
 # Subcommands of Claude Code (`claude --help`, 2.1.332): the wrapper passes these through
 # untouched (no proxy check, no extra flags).

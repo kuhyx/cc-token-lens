@@ -29,9 +29,41 @@ request smaller. Each component can be picked on its own:
 | `wrapper` | adds a `claude` shell function (bash/zsh, PowerShell). It makes sure the proxy is running, then starts every interactive session with an empty `--system-prompt-file` and `--strict-mcp-config` |
 | `lean` | turns off optional features that add to every request: bundled skills, auto memory, claude.ai connector/plugin/skill sync, advisor tool, artifacts, away summaries, Claude in Chrome by default |
 | `deny` | adds `permissions.deny` for 35 tools we never use (among them **Write, Agent, WebFetch, WebSearch**), so their definitions aren't sent. Skip this one if you use those tools: `--skip deny` |
+| `continue` | a context cap: at **150k tokens** the session stops, and work continues in a fresh session **without spending a token** (details below) |
 
 These are strong choices. With an empty system prompt and fewer tools, Claude behaves
 differently from stock Claude Code. Run `plan` first and read it.
+
+### `continue`: automatic fresh session at the context cap
+
+A `UserPromptSubmit` + `PreToolUse` hook reads the context size from the transcript. Under
+the cap it does nothing and the model never sees it. At the cap it:
+1. writes `~/.claude/handoff/auto-<session>.md` straight from the transcript, with no
+   model call: every prompt you typed (word for word), the session's own progress notes,
+   a one-line list of tool calls, the tool call the cap stopped (full input, so the new
+   session can redo it), the last todo list and `git status`;
+2. opens `claude "Implement <handoff>"` in a new tab or window, in the same folder and on
+   the same model;
+3. ends the old turn. A prompt you type into the old session afterwards is told where
+   the work continues.
+
+Where the new session opens: the first of these that applies and starts.
+
+| you are in | it opens |
+|---|---|
+| tmux / GNU screen / zellij | a new window / window / pane in your session |
+| WezTerm, kitty (with remote control) | a new tab |
+| iTerm2 / any other macOS terminal | a new iTerm2 tab / a Terminal.app window |
+| Windows Terminal / cmd or PowerShell | a new tab / a new console window |
+| Linux/BSD desktop | a window of the terminal you're in (detected from its variables), else `$TERMINAL`, `x-terminal-emulator` or the first installed of gnome-terminal, konsole, ptyxis, xfce4-terminal, terminator, tilix, alacritty, kitty, wezterm, foot, ghostty, xterm and others |
+| nothing of the above (ssh, no display) | a background `claude -p` session logging to `<handoff>.log`, with a notification and the `claude --resume <id>` command to pick it up |
+
+Anything else: set a command template, e.g.
+`CC_CONTINUE_TERMINAL='footclient -D {cwd} sh -c {script}'` (`{script}` is the shell-quoted
+command line, `{cwd}` the folder). `CC_CONTINUE_ROUTE=tmux` (or any route name) forces
+one route. `CC_CONTINUE_CAP=200000` moves the cap, and `CC_CONTINUE=0` keeps the cap but
+never opens a new session. A chain of automatic handoffs stops after 10
+(`CC_CONTINUE_MAX_DEPTH`).
 
 ## Install
 
@@ -66,7 +98,7 @@ cc-token-lens setup plan            show exactly what install would change
 cc-token-lens setup install         apply it (asks first; --yes to skip the question)
 cc-token-lens setup status          what is applied, is the proxy answering
 cc-token-lens setup uninstall       revert everything install did
-    --only proxy,prompts   --skip deny   --port N   --no-service   --link
+    --only proxy,prompts   --skip deny,continue   --port N   --no-service   --link
 ```
 
 ### How uninstall stays safe

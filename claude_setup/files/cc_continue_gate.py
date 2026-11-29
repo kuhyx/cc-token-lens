@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Context cap + zero-token auto-continue (cc-token-lens `continue` component).
+
+A UserPromptSubmit and PreToolUse hook. It reads the newest main-thread
+assistant `usage` from the transcript tail. Under the cap it prints nothing and
+exits 0, so the model never sees it. At or over the cap ($CC_CONTINUE_CAP,
+default 150000 tokens):
+  1. it writes ~/.claude/handoff/auto-<session>.md straight from the transcript
+     (cc_continue_handoff.py, no model call, so no tokens are spent);
+  2. it starts cc_continue_launch.py detached, which opens a fresh
+     `claude "Implement <handoff>"` in a new tab/window of whatever terminal
+     you are in (tmux, screen, zellij, WezTerm, kitty, iTerm2, Terminal.app,
+     Windows Terminal, a console window, any Linux emulator), headless last;
+  3. it stops the current turn: UserPromptSubmit -> exit 2 (prompt blocked,
+     reason shown to you only); PreToolUse -> {"continue": false} plus a deny,
+     so the pending tool never runs. The handoff records that call for redo.
+Once per session (a memo dir); a prompt typed into the capped session later is
+told where the work continues. A launch that failed is retried on the next
+prompt. A chain stops after $CC_CONTINUE_MAX_DEPTH (default 10) handoffs in a
+row. CC_CONTINUE=0 keeps the cap but never launches. Any internal error exits
+0 (fail open): a broken gate must never wedge a session.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+STATE_DIR = Path.home() / ".claude" / "cache" / "cc-continue"
+TAIL_BYTES = 2_000_000  # the last usage line is near the end; never read a whole multi-MB transcript
+INPUT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+WINDOWS = os.name == "nt"
+
+
+def context_tokens(usage: dict) -> int:
+    """Input-side tokens of the context actually re-sent. With several inner
+    steps (`iterations`) the top-level sum over-counts; the last main step is it."""
+    steps = usage.get("iterations")
+    if isinstance(steps, list):
+        main = [s for s in steps if isinstance(s, dict) and s.get("type") == "message"]
+        if main:
+            usage = main[-1]
+    return sum(int(usage.get(k) or 0) for k in INPUT_KEYS)
+
+
+def last_call(transcript: Path) -> tuple[int, str]:
+    """(context size, model) of the last main-thread assistant call; (0, '') if none."""
+    with transcript.open("rb") as fh:
+        fh.seek(max(0, transcript.stat().st_size - TAIL_BYTES))
+        lines = fh.read().splitlines()
+    for raw in reversed(lines):
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        msg = rec.get("message") if isinstance(rec, dict) else None
+        if rec.get("isSidechain") or not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        usage = msg.get("usage")
+        if isinstance(usage, dict) and msg.get("model") != "<synthetic>":
+            return context_tokens(usage), msg.get("model") or ""
+    return 0, ""
+
+
+def _detached(cmd: list[str], log: Path):
+    kw = {"stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT}
+    with log.open("ab") as out:
+        if WINDOWS:
+            # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, and out of Claude Code's job
+            # object if it allows that, so ending the hook does not end the launcher.
+            for flags in (0x00000008 | 0x00000200 | 0x01000000, 0x00000008 | 0x00000200):
+                try:
+                    return subprocess.Popen(cmd, stdout=out, creationflags=flags, **kw)
+                except OSError:
+                    continue
+            raise OSError("could not start the launcher")
+        return subprocess.Popen(cmd, stdout=out, start_new_session=True, **kw)
+
+
+def launch_state(memo: Path) -> str:
+    """'' while starting, else the launcher's route; 'failed: ...' if it gave up."""
+    try:
+        r = json.loads((memo / "launch.json").read_text(encoding="utf-8").strip().splitlines()[-1])
+    except (OSError, ValueError, IndexError):
+        return ""
+    return r.get("route", "") if r.get("route") != "failed" else "failed: " + str(r.get("detail", ""))[:200]
+
+
+def auto_continue(event: dict, transcript: Path, model: str) -> str:
+    """Write the handoff and start the continuation; returns the user-facing note."""
+    if os.environ.get("CC_CONTINUE", "1") == "0":
+        return "/clear to continue"
+    import cc_continue_handoff as handoff
+    target = handoff.handoff_file(transcript)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    memo = STATE_DIR / f"continued-{target.stem}"
+    try:
+        memo.mkdir()  # atomic: one launch per session, even with parallel tool calls
+    except FileExistsError:
+        state = launch_state(memo)
+        if not state.startswith("failed"):
+            return f"already continuing in a new session ({state or 'starting'}): {target}"
+        # the last launch failed: release and retry once more below
+        for p in memo.iterdir():
+            p.unlink()
+    max_depth = int(os.environ.get("CC_CONTINUE_MAX_DEPTH", "10"))
+    if handoff.chain_depth(transcript) >= max_depth:
+        return f"auto-continue chain hit {max_depth} handoffs; /clear to continue by hand"
+    cwd = Path(event.get("cwd") or Path.home())
+    path = handoff.write(transcript, cwd, event.get("prompt") or "")
+    cmd = [sys.executable, str(HERE / "cc_continue_launch.py"), str(path), str(cwd)]
+    if model:
+        cmd += ["--model", model]
+    _detached(cmd, memo / "launch.json")
+    return f"continuing automatically in a new session; handoff: {path}"
+
+
+def main() -> int:
+    cap = int(os.environ.get("CC_CONTINUE_CAP", "150000"))
+    event = json.load(sys.stdin)
+    transcript = Path(event["transcript_path"])
+    ctx, model = last_call(transcript)
+    if ctx < cap:
+        return 0
+    # cc_continue_handoff.py keys on "context <n>k >= <n>k cap" to tell a
+    # cap-denied tool call (it never ran) from a real tool error: keep that prefix.
+    try:
+        note = auto_continue(event, transcript, model)
+    except Exception as exc:  # the gate itself must still close
+        note = f"auto-continue failed ({exc.__class__.__name__}: {exc}); /clear to continue"
+    reason = f"context {ctx // 1000}k >= {cap // 1000}k cap: {note}"
+    if event.get("hook_event_name") == "UserPromptSubmit":
+        print(reason, file=sys.stderr)
+        return 2
+    deny = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
+    print(json.dumps({"continue": False, "stopReason": reason, "hookSpecificOutput": deny}))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:  # fail open
+        sys.exit(0)

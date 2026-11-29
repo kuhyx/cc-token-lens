@@ -68,6 +68,8 @@ class SetupRoundTrip(unittest.TestCase):
         self.assertIn("Monitor", s["permissions"]["deny"])
         self.assertEqual(s["permissions"]["deny"].count("Write"), 1)
         self.assertTrue(any("cc_strip_pending.py" in h["command"] for g in s["hooks"]["UserPromptSubmit"] for h in g["hooks"]))
+        for ev in ("UserPromptSubmit", "PreToolUse"):
+            self.assertTrue(any("cc_continue_gate.py" in h["command"] for g in s["hooks"][ev] for h in g["hooks"]), ev)
         with open(os.path.join(self.home, ".claude.json")) as f:
             self.assertEqual(json.load(f), {"numStartups": 3, "claudeInChromeDefaultEnabled": False})
         with open(self.rc) as f:
@@ -89,7 +91,8 @@ class SetupRoundTrip(unittest.TestCase):
         with open(os.path.join(self.home, ".claude.json")) as f:
             self.assertEqual(json.load(f), {"numStartups": 3})
         for p in ("scripts/cc_strip_proxy.py", "scripts/cc_strip_ctl.py", "hooks/cc_strip_pending.py",
-                  "min-system-prompt.txt"):
+                  "min-system-prompt.txt", "scripts/cc_continue_gate.py", "scripts/cc_continue_handoff.py",
+                  "scripts/cc_continue_launch.py"):
             self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", p)), p)
         for _ in range(50):
             if not self.health():

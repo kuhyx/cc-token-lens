@@ -1,0 +1,181 @@
+"""The `continue` component: cap gate, zero-token handoff, terminal-agnostic launcher."""
+import json
+import os
+import shutil
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from helpers import FILES, fake_home, run  # noqa: E402
+
+GATE = os.path.join(FILES, "cc_continue_gate.py")
+HANDOFF = os.path.join(FILES, "cc_continue_handoff.py")
+LAUNCH = os.path.join(FILES, "cc_continue_launch.py")
+# Stands in for `claude`: answers --help, otherwise records how it was started.
+FAKE_CLAUDE = r'''
+import json, os, sys
+if "--help" in sys.argv:
+    print("  --name <name>  --model <m>")
+    sys.exit(0)
+with open(os.environ["FAKE_CLAUDE_OUT"], "w", encoding="utf-8") as f:
+    json.dump({"argv": sys.argv[1:], "cwd": os.getcwd()}, f)
+'''
+TERMINAL_VARS = ("TMUX", "STY", "ZELLIJ", "WEZTERM_PANE", "KITTY_WINDOW_ID", "TERM_PROGRAM", "WT_SESSION",
+                 "DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "CC_CONTINUE_TERMINAL",
+                 "CC_CONTINUE_ROUTE", "CC_CONTINUE", "CC_CONTINUE_CAP", "CLAUDECODE")
+
+
+def rec(kind, content, **kw):
+    role = "assistant" if kind == "assistant" else "user"
+    return {"type": kind, "message": {"role": role, "content": content, **kw}}
+
+
+def transcript(path, prompt, ctx_tokens, pending_cmd="echo next-step"):
+    usage = {"input_tokens": 10, "cache_read_input_tokens": ctx_tokens - 10, "output_tokens": 5}
+    lines = [
+        rec("user", prompt),
+        rec("assistant", [{"type": "text", "text": "Reading the config first."},
+                          {"type": "tool_use", "id": "t1", "name": "Bash",
+                           "input": {"command": "cat config", "description": "Read config"}}],
+            model="claude-test-1", usage=usage),
+        rec("user", [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]),
+        rec("assistant", [{"type": "text", "text": "Config read; now the next step."},
+                          {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": pending_cmd}}],
+            model="claude-test-1", usage=usage),
+    ]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(json.dumps(x) for x in lines) + "\n")
+
+
+class Continue(unittest.TestCase):
+    def setUp(self):
+        self.home, self.env = fake_home()
+        for k in TERMINAL_VARS:
+            self.env.pop(k, None)
+        self.claude = os.path.join(self.home, "fake_claude.py")
+        with open(self.claude, "w") as f:
+            f.write(FAKE_CLAUDE)
+        self.out = os.path.join(self.home, "claude-started.json")
+        self.env.update(CC_CONTINUE_CLAUDE=json.dumps([sys.executable, self.claude]),
+                        FAKE_CLAUDE_OUT=self.out, CC_CONTINUE_ROUTE="headless")
+        self.work = os.path.join(self.home, "my project")  # a space on purpose
+        os.makedirs(os.path.join(self.work))
+        self.tr = os.path.join(self.home, "sess-1.jsonl")
+
+    def tearDown(self):
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def gate(self, event, tr=None):
+        ev = {"transcript_path": tr or self.tr, "cwd": self.work, "hook_event_name": event,
+              "prompt": "also add docs" if event == "UserPromptSubmit" else None}
+        return run([GATE], self.env, input=json.dumps(ev))
+
+    def wait_started(self):
+        for _ in range(200):
+            if os.path.exists(self.out):
+                with open(self.out, encoding="utf-8") as f:
+                    return json.load(f)
+            time.sleep(0.05)
+        memo = os.path.join(self.home, ".claude", "cache", "cc-continue")
+        logs = [open(os.path.join(r, n)).read() for r, _d, ns in os.walk(memo) for n in ns]
+        self.fail(f"the fake claude was never started; launcher output: {logs}")
+
+    def test_under_cap_is_silent(self):
+        transcript(self.tr, "do the thing", 20_000)
+        r = self.gate("PreToolUse")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def test_cap_stops_turn_writes_handoff_and_launches_once(self):
+        transcript(self.tr, "do the thing", 160_000)
+        r = self.gate("PreToolUse")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertFalse(out["continue"])
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("160k >= 150k cap", out["stopReason"])
+        handoff = os.path.join(self.home, ".claude", "handoff", "auto-sess-1.md")
+        with open(handoff, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("do the thing", text)
+        self.assertIn("Config read; now the next step.", text)
+        self.assertIn("INTERRUPTED", text)
+        self.assertIn("echo next-step", text)
+
+        started = self.wait_started()
+        self.assertEqual(started["argv"][-1], f"Implement {handoff}")  # one argv item despite spaces
+        self.assertIn("-p", started["argv"])
+        self.assertEqual(started["argv"][started["argv"].index("--model") + 1], "claude-test-1")
+        self.assertEqual(os.path.realpath(started["cwd"]), os.path.realpath(self.work))
+
+        # a prompt typed into the capped session: blocked, told where work goes on, no second launch
+        os.remove(self.out)
+        r = self.gate("UserPromptSubmit")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("already continuing", r.stderr)
+        time.sleep(1)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_opt_out_keeps_cap_but_never_launches(self):
+        transcript(self.tr, "do the thing", 160_000)
+        self.env["CC_CONTINUE"] = "0"
+        r = self.gate("UserPromptSubmit")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("/clear", r.stderr)
+        time.sleep(1)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_chained_handoff_carries_the_original_ask(self):
+        transcript(self.tr, "the original ask", 160_000)
+        r = run([HANDOFF, self.tr, self.work], self.env)
+        first = r.stdout.strip()
+        tr2 = os.path.join(self.home, "sess-2.jsonl")
+        transcript(tr2, f"Implement {first}", 160_000)
+        r = run([HANDOFF, tr2, self.work, "--stdout"], self.env)
+        self.assertIn("the original ask", r.stdout)
+        code = ("import sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import cc_continue_handoff as h;"
+                "print(h.chain_depth(Path(sys.argv[2])))")
+        self.assertEqual(run(["-c", code, FILES, tr2], self.env).stdout.strip(), "1")
+
+    def test_launcher_dry_run_adds_wrapper_flags(self):
+        mp = os.path.join(self.home, ".claude", "min-system-prompt.txt")
+        os.makedirs(os.path.dirname(mp), exist_ok=True)
+        open(mp, "w").close()
+        self.env.pop("CC_CONTINUE_ROUTE")
+        r = run([LAUNCH, os.path.join(self.home, "h.md"), self.work, "--dry-run"], self.env)
+        d = json.loads(r.stdout)
+        self.assertIn("--strict-mcp-config", d["argv"])
+        self.assertIn("--name", d["argv"])
+        self.assertEqual(d["detail"][-1], "headless")
+
+    def test_launch_failure_is_reported(self):
+        self.env["CC_CONTINUE_CLAUDE"] = ""
+        self.env["PATH"] = self.home  # no claude anywhere
+        r = run([LAUNCH, os.path.join(self.home, "h.md"), self.work], self.env)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["route"], "failed")
+
+
+class EmulatorArgs(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, FILES)
+        import cc_continue_launch
+        self.m = cc_continue_launch
+
+    def test_argv_forms(self):
+        self.assertEqual(self.m.emulator_argv("/usr/bin/konsole", "/w", "x"), ["/usr/bin/konsole", "--workdir", "/w", "-e", "sh", "-c", "x"])
+        self.assertEqual(self.m.emulator_argv("/usr/bin/tilix", "/w", "a b"), ["/usr/bin/tilix", "-w", "/w", "-e", "sh -c 'a b'"])
+        self.assertEqual(self.m.emulator_argv("/opt/unknown-term", "/w", "x"), ["/opt/unknown-term", "-e", "sh", "-c", "x"])
+
+    def test_current_emulator_first(self):
+        env = {"KONSOLE_VERSION": "1", "PATH": os.environ.get("PATH", "")}
+        old = self.m.shutil.which
+        self.m.shutil.which = lambda n, path=None: "/bin/" + n
+        try:
+            self.assertEqual(self.m.emulator_candidates(env)[0], "/bin/konsole")
+        finally:
+            self.m.shutil.which = old
+
+
+if __name__ == "__main__":
+    unittest.main()

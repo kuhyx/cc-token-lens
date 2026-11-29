@@ -33,6 +33,8 @@ SCRIPTS = os.path.join(CLAUDE, "scripts")
 PROXY = os.path.join(SCRIPTS, "cc_strip_proxy.py")
 CTL = os.path.join(SCRIPTS, "cc_strip_ctl.py")
 HOOK = os.path.join(CLAUDE, "hooks", "cc_strip_pending.py")
+CONTINUE_FILES = ("cc_continue_gate.py", "cc_continue_handoff.py", "cc_continue_launch.py")
+GATE = os.path.join(SCRIPTS, "cc_continue_gate.py")
 MIN_PROMPT = os.path.join(CLAUDE, "min-system-prompt.txt")
 TRUST = os.path.join(CLAUDE, "cc_strip_proxy", "trust.pem")
 LOG = os.path.join(CLAUDE, "cache", "cc_strip_proxy", "proxy.log")
@@ -304,7 +306,19 @@ def _fill(v, port):
     return (v.replace("{port}", str(port)).replace("{trust_pem}", TRUST)
              .replace("{remove_prompt_strings}", json.dumps(profile.REMOVE_PROMPT_STRINGS))
              .replace("{min_prompt}", MIN_PROMPT)
-             .replace("{python}", '"' + _p(_python()) + '"').replace("{hook}", '"' + _p(HOOK) + '"'))
+             .replace("{python}", '"' + _p(_python()) + '"').replace("{hook}", '"' + _p(HOOK) + '"')
+             .replace("{gate}", '"' + _p(GATE) + '"'))
+
+
+def _hook_script(cmd):
+    """The script a hook command runs (its last quoted path): how we spot our own hooks."""
+    return os.path.basename(cmd.rstrip().rstrip('"').rpartition('"')[2] or cmd.split()[-1])
+
+
+def _has_hook(settings, event, script):
+    groups = _get(settings, ["hooks", event])
+    return isinstance(groups, list) and any(
+        script in (h.get("command") or "") for g in groups if isinstance(g, dict) for h in g.get("hooks", []))
 
 
 def describe(comps, port):
@@ -331,6 +345,9 @@ def describe(comps, port):
             lines.append(f"      file: {MIN_PROMPT} (empty system prompt)")
             for p, _k in rc_targets():
                 lines.append(f"      shell function `claude` in {p}")
+        if c == "continue":
+            lines.append(f"      files: {', '.join(os.path.join(SCRIPTS, n) for n in CONTINUE_FILES)}")
+            lines.append("      handoffs in " + os.path.join(CLAUDE, "handoff") + "; cap: env CC_CONTINUE_CAP, off: CC_CONTINUE=0")
     return "\n".join(lines)
 
 
@@ -375,6 +392,9 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
             log(f"  cc_strip_proxy answers on https://127.0.0.1:{port}")
         if c == "wrapper":
             _write_file(m, MIN_PROMPT, content=spec["system_prompt"])
+        if c == "continue":
+            for name in CONTINUE_FILES:
+                _write_file(m, os.path.join(SCRIPTS, name), src=os.path.join(FILES, name), link=link, mode=0o755)
         for k, v in spec.get("env", {}).items():
             set_key("settings", ["env", k], _fill(v, port))
         for k, v in spec.get("settings", {}).items():
@@ -391,10 +411,11 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
         for ev, cmd in spec.get("hooks", {}).items():
             cmd = _fill(cmd, port)
             groups = settings.setdefault("hooks", {}).setdefault(ev, [])
-            present = any("cc_strip_pending.py" in (h.get("command") or "")
-                          for g in groups for h in g.get("hooks", []))
-            if not present:
-                groups.append({"hooks": [{"type": "command", "command": cmd}]})
+            if not _has_hook(settings, ev, _hook_script(cmd)):
+                group = {"hooks": [{"type": "command", "command": cmd}]}
+                if ev == "PreToolUse":
+                    group = {"matcher": "*", **group}
+                groups.append(group)
                 m["hooks_added"].append({"event": ev, "command": cmd})
         m["components"] = sorted(set(m["components"]) | {c}, key=profile.ORDER.index)
 
@@ -506,6 +527,13 @@ def status(port=None):
         if c == "proxy":
             ctl = _ctl(port)
             extra = "answering" if ctl.health(port) else "NOT answering"
+        if "hooks" in spec:
+            for ev, cmd in spec["hooks"].items():
+                want.append(None)
+                have += _has_hook(settings, ev, _hook_script(_fill(cmd, port)))
+        if c == "continue":
+            extra = "context cap " + os.environ.get("CC_CONTINUE_CAP", "150000") + (
+                ", auto-continue off (CC_CONTINUE=0)" if os.environ.get("CC_CONTINUE") == "0" else "")
         if c == "wrapper":
             rcs = [p for p, _k in rc_targets() if BEGIN in (_read(p) or "") or "min-system-prompt" in (_read(p) or "")]
             extra = f"wrapper in {', '.join(rcs) or 'no shell profile'}; prompt file {'present' if os.path.exists(MIN_PROMPT) else 'missing'}"
