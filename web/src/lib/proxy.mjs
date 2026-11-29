@@ -1,7 +1,7 @@
 // What cc_strip_proxy removes before a request leaves the machine.
 // The dry-run capture talks to a fake API, so it never passes through the proxy.
 // To show what a real session SENDS, apply the proxy's own strip_messages()
-// (imported from ~/.claude/scripts/cc_strip_proxy.py, the single source of truth)
+// (imported from ~/.claude/scripts/cc_strip_proxy.py and its cc_strip_*.py modules, the single source of truth)
 // whenever ~/.claude/settings.json routes Claude Code through the proxy.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

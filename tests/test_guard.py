@@ -1,0 +1,107 @@
+"""The `guard` component: silent unless a rule fires; denies wasteful Reads, notes wasteful writes."""
+import json
+import os
+import shutil
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from helpers import FILES, fake_home, run  # noqa: E402
+
+GUARD = os.path.join(FILES, "cc_guard.py")
+
+
+class Guard(unittest.TestCase):
+    def setUp(self):
+        self.home, self.env = fake_home()
+        self.work = os.path.join(self.home, "proj")  # under ~, so the size note's temp-dir skip doesn't apply
+        os.makedirs(self.work)
+
+    def tearDown(self):
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def hook(self, event, tool, inp, **extra):
+        ev = {"hook_event_name": event, "tool_name": tool, "tool_input": inp, "session_id": "s1",
+              "cwd": self.work, **extra}
+        r = run([GUARD], self.env, input=json.dumps(ev))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["hookSpecificOutput"] if r.stdout.strip() else None
+
+    def write(self, name, lines, width=20):
+        p = os.path.join(self.work, name)
+        with open(p, "w") as f:
+            f.writelines(f"line {i:<{width}}\n" for i in range(lines))
+        return p
+
+    def test_small_read_is_silent(self):
+        self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": self.write("a.py", 50)}))
+
+    def test_big_read_denied_unless_limit(self):
+        p = self.write("big.py", 400)
+        out = self.hook("PreToolUse", "Read", {"file_path": p})
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("400 lines", out["permissionDecisionReason"])
+        self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": p, "offset": 10, "limit": 50}))
+
+    def test_transcript_read_denied(self):
+        p = self.write("t.jsonl", 100, width=100)
+        out = self.hook("PreToolUse", "Read", {"file_path": p})
+        self.assertIn("transcript", out["permissionDecisionReason"])
+
+    def test_off_switch(self):
+        self.env["CC_GUARD"] = "0"
+        self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": self.write("big.py", 400)}))
+
+    def test_heredoc_rewrite_of_existing_file_is_noted_once(self):
+        p = self.write("m.py", 100)
+        cmd = f"cd {self.work} && cat > m.py <<'EOF'\nbody > not_a_target.py\nEOF"
+        for attempt in range(2):
+            self.assertIsNone(self.hook("PreToolUse", "Bash", {"command": cmd}, tool_use_id=f"t{attempt}"))
+            with open(p) as f:
+                text = f.read().replace("line 5 ", "line five ")
+            with open(p, "w") as f:
+                f.write(text)
+            out = self.hook("PostToolUse", "Bash", {"command": cmd}, tool_use_id=f"t{attempt}")
+            if attempt == 0:
+                self.assertIn("Edit sends only the changed lines", out["additionalContext"])
+            else:
+                self.assertIsNone(out)  # once per file per session
+        self.assertFalse(os.path.exists(os.path.join(self.work, "not_a_target.py")))
+
+    def test_growing_past_limit_is_noted_shrinking_is_not(self):
+        p = self.write("g.py", 260)
+        self.assertIsNone(self.hook("PostToolUse", "Edit", {"file_path": p, "old_string": "abc", "new_string": "a"}))
+        out = self.hook("PostToolUse", "Edit", {"file_path": p, "old_string": "a", "new_string": "abc"})
+        self.assertIn("260 lines", out["additionalContext"])
+        self.env["CC_GUARD_SIZE"] = "0"
+        q = self.write("h.py", 260)
+        self.assertIsNone(self.hook("PostToolUse", "Edit", {"file_path": q, "old_string": "a", "new_string": "abc"}))
+
+    def test_orphaned_snapshots_are_swept(self):
+        state = os.path.join(self.home, ".claude", "cache", "cc-guard")
+        old = time.time() - 3 * 3600
+        files = {"denied/pre-t1.json": old, "idle/noted.json": time.time() - 8 * 86400,
+                 "live/pre-t2.json": time.time(), "live/noted.json": old}
+        for rel, mtime in files.items():
+            os.makedirs(os.path.dirname(os.path.join(state, rel)), exist_ok=True)
+            with open(os.path.join(state, rel), "w") as f:
+                f.write("{}")
+            os.utime(os.path.join(state, rel), (mtime, mtime))
+        self.write("m.py", 40)
+        self.hook("PreToolUse", "Bash", {"command": f"cat > {self.work}/m.py <<'EOF'\nx\nEOF"}, tool_use_id="t3")
+        self.assertFalse(os.path.exists(os.path.join(state, "denied")))  # snapshot and its empty dir
+        self.assertFalse(os.path.exists(os.path.join(state, "idle")))
+        self.assertEqual(sorted(os.listdir(os.path.join(state, "live"))), ["noted.json", "pre-t2.json"])
+        self.assertTrue(os.path.exists(os.path.join(state, "s1", "pre-t3.json")))
+
+    def test_heredoc_targets(self):
+        sys.path.insert(0, FILES)
+        import cc_guard
+        got = cc_guard.heredoc_targets("cd /x && cat > a.py <<'EOF'\ncat > no.py\nEOF\ntee -a b <<E\nE\n"
+                                       "python3 - <<'EOF' 2>&1 >/dev/null\nEOF\ncat <<EOF >c.txt\nEOF", "/w")
+        self.assertEqual([str(p) for p in got], ["/x/a.py", "/x/c.txt"])
+
+
+if __name__ == "__main__":
+    unittest.main()

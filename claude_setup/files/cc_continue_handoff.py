@@ -35,8 +35,14 @@ from pathlib import Path
 
 HANDOFF_DIR = Path.home() / ".claude" / "handoff"
 MAX_PROMPT = 12_000      # one pasted prompt can be long; it IS the spec
-MAX_NARRATION = 24_000   # total chars of assistant text kept (newest wins)
-MAX_ACTIONS = 80         # newest tool one-liners kept
+MAX_NARRATION = 8_000    # total chars of assistant text kept (newest wins); re-read on every request
+MAX_ACTIONS = 40         # newest tool one-liners kept
+MAX_CMD = 100            # command text kept for a Bash call that changes something
+# A Bash call that may change files or the repo keeps (a clip of) its command; a read-only
+# one with a description keeps only the description.
+WRITE_RE = re.compile(r"(?<![0-9>&])>(?!&)|\btee\b|\bsed\s+-i|\b(?:mv|cp|rm|mkdir|touch|chmod|ln|patch)\s"
+                      r"|\bgit\s+(?:commit|push|add|rm|mv|reset|checkout|merge|rebase|stash|apply)\b"
+                      r"|\.write(?:_text|_bytes)?\(|open\([^)]*['\"][wa]")
 MAX_PENDING = 8_000      # interrupted tool input
 NOISE = ("<local-command-caveat>", "<command-name>", "<local-command-stdout>",
          "operation blocked by hook", "Base directory for this skill:",
@@ -85,7 +91,10 @@ def action_line(block: dict) -> str:
         return f"{name} {inp.get('file_path') or inp.get('notebook_path', '')}"
     if name == "Bash":
         desc = inp.get("description") or ""
-        cmd = " ".join(str(inp.get("command", "")).split())[:160]
+        raw = str(inp.get("command", ""))
+        cmd = " ".join(raw.split())[:MAX_CMD]
+        if desc and not WRITE_RE.search(raw.replace(">/dev/null", "").replace("> /dev/null", "")):
+            return f"Bash: {desc}"
         return f"Bash: {desc} -- `{cmd}`" if desc else f"Bash: `{cmd}`"
     if name in ("Grep", "Glob"):
         return f"{name} {inp.get('pattern', '')} {inp.get('path', '')}".rstrip()
@@ -155,7 +164,12 @@ def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
                 if block.get("type") == "text" and block.get("text", "").strip():
                     narration.append(block["text"].strip())
                 elif block.get("type") == "tool_use":
-                    actions.append(action_line(block))
+                    line = action_line(block)
+                    m = re.match(r"(.*) \((\d+)x\)$", actions[-1]) if actions else None
+                    if actions and (actions[-1] == line or (m and m.group(1) == line)):
+                        actions[-1] = f"{line} ({int(m.group(2)) + 1 if m else 2}x)"
+                    else:
+                        actions.append(line)
                     pending = block
                     if block.get("name") == "TodoWrite":
                         todos = (block.get("input") or {}).get("todos")

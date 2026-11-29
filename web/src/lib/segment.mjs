@@ -98,7 +98,7 @@ function promptPart(t) {
   return { cat: "prompt", label: "Your prompt", text: t, isPrompt: t.includes(PLACEHOLDER) };
 }
 
-// System-block filter (same regex as SYSTEM_STRIP_RE in cc_token_lens.py).
+// System-block filter (same regex as SYSTEM_STRIP_RE in lens_util.py).
 export const SYSTEM_STRIP_RE =
   /IMPORTANT: Assist with authorized security testing[\s\S]*?use a generic client name or ask the user\.\s*(?:-\s*)*/g;
 

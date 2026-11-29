@@ -43,7 +43,7 @@ def main():
     note = (f"cc_strip_proxy: Claude Code changed tool text it can't shorten yet, so {n} piece(s) "
             f"(~{chars // 4} tokens per request) are sent at full length in {', '.join(sorted(pending))}. "
             f"Start your reply with one line telling the user this and offering to add short versions "
-            f"to TOOL_SPECS in ~/.claude/scripts/cc_strip_proxy.py (list: {PENDING}).")
+            f"to TOOL_SPECS in ~/.claude/scripts/cc_strip_specs.py (list: {PENDING}).")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": note}}))
 
 

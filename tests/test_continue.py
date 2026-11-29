@@ -177,5 +177,25 @@ class EmulatorArgs(unittest.TestCase):
             self.m.shutil.which = old
 
 
+class HandoffActions(unittest.TestCase):
+    """Tool one-liners stay short: a read-only Bash call keeps only its description."""
+
+    def setUp(self):
+        sys.path.insert(0, FILES)
+        import cc_continue_handoff
+        self.h = cc_continue_handoff
+
+    def line(self, cmd, desc="Do it"):
+        return self.h.action_line({"name": "Bash", "input": {"command": cmd, "description": desc}})
+
+    def test_read_only_keeps_description_only(self):
+        self.assertEqual(self.line("cat a.py 2>&1 | head; ls >/dev/null"), "Bash: Do it")
+
+    def test_writes_keep_clipped_command(self):
+        for cmd in ("cat > a.py <<'EOF'\nx\nEOF", "sed -i s/a/b/ f", "git commit -m x", "python3 -c \"open('f','w')\""):
+            self.assertIn("`", self.line(cmd), cmd)
+        self.assertLessEqual(len(self.line("rm " + "x" * 500)), len("Bash: Do it -- ``") + self.h.MAX_CMD)
+
+
 if __name__ == "__main__":
     unittest.main()

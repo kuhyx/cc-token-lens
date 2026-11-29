@@ -1,0 +1,233 @@
+"""cc_strip_proxy: what gets removed or shortened (pure functions, also used by cc-token-lens)."""
+
+import copy
+import re
+
+from cc_strip_conf import KEEP_EMAIL
+from cc_strip_specs import DROP, KEEP, TOOL_SPECS
+
+
+REMINDER_HEAD = "<system-reminder>\nAs you answer the user's questions, you can use the following context:\n"
+
+
+EMAIL_RE = re.compile(r"# userEmail\n.*?(?=\n# |\n\nClaude Code attached this context)", re.S)
+
+
+EMPTY_REMINDER_RE = re.compile(re.escape(REMINDER_HEAD) + r"\s*\n*Claude Code attached this context.*?</system-reminder>\n?", re.S)
+
+
+# --------------------------------------------------------------------------
+# stripping (also imported by cc-token-lens: keep it a pure function)
+# --------------------------------------------------------------------------
+def _texts(content):
+    if isinstance(content, str):
+        return [content]
+    return [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
+
+
+def _is_env(msg):
+    t = _texts(msg.get("content", []))
+    return bool(t) and all(x.startswith(("# Environment\n", "# Environment update")) for x in t)
+
+
+def _strip_email(text):
+    if "# userEmail\n" not in text:
+        return text
+    text = EMAIL_RE.sub("", text, count=1)
+    text = re.sub(r"(following context:\n)\n+", r"\1", text)
+    return EMPTY_REMINDER_RE.sub("", text)  # nothing else left in the reminder -> drop it
+
+
+def strip_messages(messages, keep_email=KEEP_EMAIL):
+    """Return (new_messages, stats). Does not modify the input."""
+    stats = {"env": 0, "email": 0}
+    out = []
+    for m in messages:
+        if _is_env(m):
+            stats["env"] += 1
+            continue
+        c = m.get("content")
+        if not keep_email and isinstance(c, list):
+            nc = []
+            for b in c:
+                if isinstance(b, dict) and b.get("type") == "text" and "# userEmail\n" in b.get("text", ""):
+                    t = _strip_email(b["text"])
+                    stats["email"] += 1
+                    if not t.strip():
+                        continue
+                    b = {**b, "text": t}
+                nc.append(b)
+            if not nc:
+                continue
+            m = {**m, "content": nc}
+        out.append(m)
+    # dropping a message can leave two user turns in a row; merge them like the API does
+    merged = []
+    for m in out:
+        if merged and merged[-1].get("role") == m.get("role") == "user":
+            a, b = merged[-1]["content"], m["content"]
+            a = [{"type": "text", "text": a}] if isinstance(a, str) else list(a)
+            b = [{"type": "text", "text": b}] if isinstance(b, str) else list(b)
+            merged[-1] = {**merged[-1], "content": a + b}
+        else:
+            merged.append(m)
+    return merged, stats
+
+
+# --------------------------------------------------------------------------
+# tool definitions (also imported by cc-token-lens: keep it a pure function)
+# --------------------------------------------------------------------------
+# permissions.deny does not remove EndConversation from the request, so drop it here.
+DROP_TOOLS = frozenset({"EndConversation"})
+
+
+# Claude Code words Bash and Monitor differently in `claude -p` and interactive mode.
+# Rewrite both to the same, shorter wording: Bash as in interactive mode, Monitor as in
+# -p mode (interactive adds a PushNotification paragraph; that tool is denied anyway,
+# and states a 30 min cap instead of 10).
+# (Bash is handled by TOOL_SPECS below, which also makes both modes identical.)
+TOOL_TEXT_SUBS = {
+    "Monitor": [
+        ("\n\nWhen an event lands that the user would want to act on now — an error appeared, "
+         "the status they were waiting on flipped — send a PushNotification. Not every event "
+         "is worth a push; the ones that change what they'd do next are.", ""),
+        # cap wording: use the shorter -p text (10 min) in every mode. Interactive really
+        # allows 30 min; the model just re-arms a little more often there.
+        ("(default 5 minutes, at most 30 minutes)", "(default 5 minutes, at most 10 minutes)"),
+        ("Deadlines above 1800000ms are capped to 1800000ms.",
+         "Deadlines above 600000ms are capped to 600000ms."),
+    ],
+}
+
+
+# Identity line (system block 0): `claude -p` sends the Agent SDK one. Send the
+# interactive one in every mode. Only an exact whole-block match is replaced.
+IDENTITY_SUBS = {
+    "You are a Claude agent, built on Anthropic's Claude Agent SDK.":
+        "You are Claude Code, Anthropic's official CLI for Claude.",
+}
+
+
+def strip_system(system):
+    """Return (new_system, stats). Does not modify the input."""
+    stats = {"identity": 0}
+    if isinstance(system, str):
+        if system in IDENTITY_SUBS:
+            stats["identity"] = 1
+            return IDENTITY_SUBS[system], stats
+        return system, stats
+    out = []
+    for b in system or []:
+        if isinstance(b, dict) and b.get("type") == "text" and b.get("text") in IDENTITY_SUBS:
+            b = {**b, "text": IDENTITY_SUBS[b["text"]]}
+            stats["identity"] += 1
+        out.append(b)
+    return out, stats
+
+
+def _sub_strings(x, subs, hits):
+    if isinstance(x, str):
+        for old, new in subs:
+            if old in x:
+                x = x.replace(old, new)
+                hits[0] += 1
+        return x
+    if isinstance(x, dict):
+        return {k: _sub_strings(v, subs, hits) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_sub_strings(v, subs, hits) for v in x]
+    return x
+
+
+MAX_SAFE_INTEGER =9007199254740991  # zod's default integer bound: no meaning for the model
+
+
+def _apply(value, ctx):
+    return value(ctx) if callable(value) else value
+
+
+def _apply_spec(t, spec, ctx, unmatched):
+    """Return (new_tool, n_replaced). Unknown pieces are kept as they are and listed in unmatched."""
+    name, n = t.get("name"), 0
+    pieces = []  # (text, known)
+    for line in (t.get("description") or "").split("\n"):
+        new = None
+        if line in spec.get("lines", {}):
+            new = _apply(spec["lines"][line], ctx)
+        else:
+            for rx, fn in spec.get("line_res", []):
+                m = rx.fullmatch(line)
+                if m:
+                    new = fn(m, ctx)
+                    break
+        if new is None or new is KEEP:
+            pieces.append((line, new is KEEP or not line.strip()))
+            if new is None and line.strip():
+                unmatched.append((name, f"description line: {line}"))
+        else:
+            n += 1
+            if new:
+                pieces.append((new, True))
+    # blank lines only survive next to text that was kept as it is (keeps its layout)
+    out_lines = []
+    for i, (txt, known) in enumerate(pieces):
+        if not txt.strip():
+            near = [k for _, k in pieces[max(0, i - 1):i] + pieces[i + 1:i + 2] if _.strip()]
+            if all(near):
+                continue
+        out_lines.append(txt)
+    schema = copy.deepcopy(t.get("input_schema") or {})
+    schema.pop("$schema", None)  # JSON-schema dialect URL: no meaning for the model
+    for pname, prop in (schema.get("properties") or {}).items():
+        if isinstance(prop, dict) and prop.get("maximum") == MAX_SAFE_INTEGER:
+            del prop["maximum"]
+        if not isinstance(prop, dict) or "description" not in prop:
+            continue
+        d, new = prop["description"], None
+        known = spec.get("params", {}).get(pname, {})
+        if d in known:
+            new = _apply(known[d], ctx)
+        else:
+            for rx, fn in spec.get("param_res", {}).get(pname, []):
+                m = rx.fullmatch(d)
+                if m:
+                    new = fn(m, ctx)
+                    break
+        if new is None or new is KEEP:
+            if new is None:
+                unmatched.append((name, f"parameter {pname}: {d}"))
+            continue
+        n += 1
+        if new is DROP:
+            del prop["description"]
+        else:
+            prop["description"] = new
+    return {**t, "description": "\n".join(out_lines).strip("\n"), "input_schema": schema}, n
+
+
+def strip_tools(tools, unmatched=None):
+    """Return (new_tools, stats). Does not modify the input. Pieces of a TOOL_SPECS tool that
+    were sent unshortened (unknown text) are appended to `unmatched` as (tool, text) if given."""
+    stats = {"tools": 0, "text": 0, "rewrite": 0, "kept": 0}
+    unmatched = [] if unmatched is None else unmatched
+    names = {t.get("name") for t in tools or [] if isinstance(t, dict)} - DROP_TOOLS
+    ctx = {"names": names, "vars": {}}
+    out = []
+    for t in tools or []:
+        name = t.get("name") if isinstance(t, dict) else None
+        if name in DROP_TOOLS:
+            stats["tools"] += 1
+            continue
+        subs = TOOL_TEXT_SUBS.get(name)
+        if subs:
+            hits = [0]
+            t = _sub_strings(t, subs, hits)
+            stats["text"] += hits[0]
+        spec = TOOL_SPECS.get(name)
+        if spec:
+            before = len(unmatched)
+            t, n = _apply_spec(t, spec, ctx, unmatched)
+            stats["rewrite"] += n
+            stats["kept"] += len(unmatched) - before
+        out.append(t)
+    return out, stats

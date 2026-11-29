@@ -1,0 +1,116 @@
+"""The `claude` wrapper block in shell profiles (bash/zsh rc files, PowerShell profiles)."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from . import profile
+
+from .common import BEGIN, CTL, END, HOME, MIN_PROMPT, WINDOWS, _p, _python, _read
+
+
+# --------------------------------------------------------------------------
+# shell wrapper
+# --------------------------------------------------------------------------
+def _sq(s):
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def _psq(s):
+    return "'" + s.replace("'", "''") + "'"
+
+
+def posix_block(with_proxy, port):
+    subs = "|".join(profile.SUBCOMMANDS)
+    port_env = f"CC_STRIP_PORT={port} " if port != 47823 else ""
+    ensure = f"  {port_env}{_sq(_p(_python()))} -I {_sq(_p(CTL))} ensure || return 1\n" if with_proxy else ""
+    return (f"{BEGIN}\n"
+            "# Added by `cc-token-lens setup install`; `cc-token-lens setup uninstall` removes it.\n"
+            "# Every interactive session: cc_strip_proxy running, empty system prompt file, no global MCP servers.\n"
+            "claude() {\n"
+            f"  case \"${{1:-}}\" in\n    {subs}) command claude \"$@\"; return ;;\n  esac\n"
+            f"{ensure}"
+            f"  command claude --system-prompt-file {_sq(_p(MIN_PROMPT))} --strict-mcp-config \"$@\"\n"
+            "}\n"
+            f"{END}\n")
+
+
+def ps_block(with_proxy, port):
+    subs = ",".join(_psq(s) for s in profile.SUBCOMMANDS)
+    ensure = ""
+    if with_proxy:
+        setp = f"  $env:CC_STRIP_PORT = '{port}'\n" if port != 47823 else ""
+        ensure = (f"{setp}  & {_psq(_python())} -I {_psq(CTL)} ensure\n"
+                  "  if ($LASTEXITCODE -ne 0) { return }\n")
+    return (f"{BEGIN}\n"
+            "# Added by `cc-token-lens setup install`; `cc-token-lens setup uninstall` removes it.\n"
+            "function claude {\n"
+            "  $exe = Get-Command claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\n"
+            "  if (-not $exe) { Write-Error 'claude is not on PATH'; return }\n"
+            f"  $sub = @({subs})\n"
+            "  if ($args.Count -gt 0 -and $sub -contains $args[0]) { & $exe.Source @args; return }\n"
+            f"{ensure}"
+            f"  & $exe.Source --system-prompt-file {_psq(MIN_PROMPT)} --strict-mcp-config @args\n"
+            "}\n"
+            f"{END}\n")
+
+
+_BLOCK_RE = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", re.S)
+
+
+_OWN_CLAUDE_FN = re.compile(r"^\s*(function\s+claude\b|claude\s*\(\s*\))", re.M)
+
+
+def _powershell_profiles():
+    out = []
+    for exe in ("pwsh", "powershell"):
+        if not shutil.which(exe):
+            continue
+        try:
+            r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", "$PROFILE.CurrentUserAllHosts"],
+                               capture_output=True, text=True, timeout=30)
+            p = r.stdout.strip()
+            if r.returncode == 0 and p and p not in out:
+                out.append(p)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return out
+
+
+def rc_targets():
+    """[(path, kind)] of shell startup files to put the wrapper in."""
+    out = []
+    shell = os.path.basename(os.environ.get("SHELL", ""))
+    for name, sh in ((".bashrc", "bash"), (".zshrc", "zsh")):
+        p = os.path.join(HOME, name)
+        if os.path.exists(p) or shell == sh:
+            out.append((p, "posix"))
+    if not WINDOWS and not out:
+        out.append((os.path.join(HOME, ".zshrc" if sys.platform == "darwin" else ".bashrc"), "posix"))
+    if WINDOWS:
+        out += [(p, "ps") for p in _powershell_profiles()]
+    return out
+
+
+def put_block(path, block):
+    """Insert or replace our block. Returns False if the file defines its own `claude` already."""
+    txt = _read(path) or ""
+    outside = _BLOCK_RE.sub("", txt)
+    if _OWN_CLAUDE_FN.search(outside):
+        return False
+    new = _BLOCK_RE.sub(lambda _m: block, txt) if BEGIN in txt else (txt + ("\n" if txt and not txt.endswith("\n") else "") + block)
+    if new != txt:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(new)
+    return True
+
+
+def remove_block(path):
+    txt = _read(path)
+    if txt is None or BEGIN not in txt:
+        return False
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(_BLOCK_RE.sub("", txt))
+    return True

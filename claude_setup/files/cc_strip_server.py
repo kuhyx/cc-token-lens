@@ -1,0 +1,233 @@
+"""cc_strip_proxy: the TLS server and the request handler that forwards to the API."""
+
+import http.client
+import json
+import os
+import re
+import socket
+import socketserver
+import ssl
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from cc_strip_conf import (CACHE_DIR, DUMP, STRIPPED_LOG, UPSTREAM, UPSTREAM_CAFILE, UPSTREAM_HOST,
+    UPSTREAM_PORT)
+from cc_strip_rules import strip_messages, strip_system, strip_tools
+from cc_strip_specs import TOOL_SPECS
+
+
+HOP = {"host", "content-length", "connection", "keep-alive", "transfer-encoding",
+       "proxy-connection", "te", "trailer", "upgrade", "accept-encoding"}
+
+
+MSG_ID_RE = re.compile(rb'"id"\s*:\s*"(msg_[A-Za-z0-9_-]+)"')
+
+
+# --------------------------------------------------------------------------
+# proxy
+# --------------------------------------------------------------------------
+_tls = threading.local()
+
+
+_up_ctx = ssl.create_default_context()
+
+
+if UPSTREAM_CAFILE:
+    _up_ctx.load_verify_locations(UPSTREAM_CAFILE)
+
+
+_log_lock = threading.Lock()
+
+
+def _log(line):
+    if sys.stderr is not None:
+        print(line, file=sys.stderr, flush=True)  # -> journald / terminal / log file of the spawner
+        return
+    try:  # pythonw: no stderr
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(os.path.join(CACHE_DIR, "proxy.log"), "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line + "\n")
+    except OSError:
+        pass
+
+
+def _record(msg_id, st):
+    with _log_lock:
+        os.makedirs(os.path.dirname(STRIPPED_LOG), exist_ok=True)
+        with open(STRIPPED_LOG, "a") as f:
+            f.write(f"{msg_id} " + " ".join(f"{k}={v}" for k, v in st.items()) + "\n")
+
+
+PENDING_FILE = os.path.join(CACHE_DIR, "pending.json")
+
+
+def _update_pending(present, unmatched):
+    """pending.json = {tool: [texts sent unshortened]} for the TOOL_SPECS tools of the latest
+    request that carried them. Read by ~/.claude/hooks/cc_strip_pending.py, which tells the
+    model (and so the user) about it. Tools fixed in TOOL_SPECS drop out on the next request."""
+    by_tool = {t: sorted({x for n, x in unmatched if n == t}) for t in present}
+    with _log_lock:
+        try:
+            with open(PENDING_FILE) as f:
+                cur = json.load(f)
+        except (OSError, ValueError):
+            cur = {}
+        new = {**cur, **by_tool}
+        new = {k: v for k, v in new.items() if v}
+        if new == cur:
+            return
+        os.makedirs(os.path.dirname(PENDING_FILE), exist_ok=True)
+        tmp = PENDING_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(new, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, PENDING_FILE)
+    if new:
+        _log(f"tool text sent unshortened: {sum(map(len, new.values()))} piece(s), see {PENDING_FILE}")
+
+
+def _conn():
+    c = getattr(_tls, "c", None)
+    if c is None:
+        c = _tls.c = http.client.HTTPSConnection(UPSTREAM_HOST, UPSTREAM_PORT, context=_up_ctx, timeout=600)
+    return c
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def _proxy(self):
+        if self.path == "/__cc_strip_health":  # answered locally (wrapper + watchdog)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+            return
+        n = int(self.headers.get("Content-Length") or 0)
+        data = self.rfile.read(n) if n else b""
+        st = None
+        if self.command == "POST" and self.path.split("?")[0].endswith("/v1/messages") and data:
+            try:
+                body = json.loads(data)
+                body["messages"], st = strip_messages(body.get("messages", []))
+                if "tools" in body:
+                    unmatched = []
+                    body["tools"], tst = strip_tools(body["tools"], unmatched)
+                    st.update(tst)
+                    present = {t.get("name") for t in body["tools"] if isinstance(t, dict)} & TOOL_SPECS.keys()
+                    _update_pending(present, unmatched)
+                if "system" in body:
+                    body["system"], sst = strip_system(body["system"])
+                    st.update(sst)
+                new = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+                if DUMP:
+                    os.makedirs(DUMP, exist_ok=True)
+                    ts = time.time_ns()
+                    open(f"{DUMP}/{ts}-in.json", "wb").write(data)
+                    open(f"{DUMP}/{ts}-out.json", "wb").write(new)
+                data = new
+                if not any(st.values()):
+                    st = None
+            except Exception as e:  # never block a request
+                st = None
+                _log(f"passthrough ({type(e).__name__}: {e})")
+        hdrs = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
+        hdrs["Host"] = UPSTREAM if UPSTREAM_PORT != 443 else UPSTREAM_HOST
+        hdrs["Content-Length"] = str(len(data))
+        hdrs["Accept-Encoding"] = "identity"  # so the response msg_id can be read
+        for attempt in (0, 1):
+            try:
+                c = _conn()
+                c.request(self.command, self.path, body=data, headers=hdrs)
+                r = c.getresponse()
+                break
+            except (http.client.HTTPException, OSError) as e:
+                _tls.c = None  # stale keep-alive connection: reconnect once
+                if attempt:
+                    _log(f"upstream error: {type(e).__name__}: {e}")
+                    self.send_error(502, "cc_strip_proxy: upstream unreachable")
+                    return
+        try:
+            self.send_response(r.status, r.reason)
+            for k, v in r.getheaders():
+                if k.lower() not in HOP:
+                    self.send_header(k, v)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            head = b""
+            while True:
+                chunk = r.read1(65536)
+                if not chunk:
+                    break
+                if st is not None and len(head) < 8192:
+                    head += chunk
+                    m = MSG_ID_RE.search(head)
+                    if m:
+                        _record(m.group(1).decode(), st)
+                        st = None
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
+                self.wfile.flush()
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLError, OSError):
+            _tls.c = None  # client went away mid-stream: drop the half-read upstream conn
+            try:
+                c.close()
+            except Exception:
+                pass
+
+    def _counted(self):
+        with _inflight_lock:
+            _inflight[0] += 1
+        try:
+            self._proxy()
+        finally:
+            with _inflight_lock:
+                _inflight[0] -= 1
+
+    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _counted
+
+
+_inflight = [0]  # requests being handled; the reloader waits for 0
+
+
+_inflight_lock = threading.Lock()
+
+
+class TLSServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, addr, handler, ctx, listen_fd=None):
+        self._ctx = ctx
+        if listen_fd is None:
+            super().__init__(addr, handler)
+        else:  # socket handed over by the previous process (reload)
+            super().__init__(addr, handler, bind_and_activate=False)
+            self.socket.close()
+            self.socket = socket.socket(fileno=listen_fd)
+            os.set_inheritable(listen_fd, False)
+            self.server_address = self.socket.getsockname()
+
+    def server_bind(self):
+        # HTTPServer.server_bind resolves socket.getfqdn(host): a reverse DNS lookup of
+        # 127.0.0.1 that hangs for a long time on macOS. The name is never used here.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+
+    def get_request(self):
+        sock, addr = self.socket.accept()
+        sock.settimeout(30)  # handshake timeout
+        try:
+            s = self._ctx.wrap_socket(sock, server_side=True)
+        except Exception:
+            sock.close()
+            raise
+        s.settimeout(None)
+        return s, addr
+
+    def handle_error(self, request, client_address):  # bad handshakes etc.: log one line, keep serving
+        _log(f"client error from {client_address}: {sys.exc_info()[1]!r}")

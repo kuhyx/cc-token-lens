@@ -102,7 +102,7 @@ DENY_TOOLS = [
 COMPONENTS = {
     "proxy": {
         "summary": "cc_strip_proxy (TLS proxy that strips Environment/userEmail and shortens tool text)",
-        # env values with {placeholders} are filled in by install.py
+        # env values with {placeholders} are filled in by components.py (_fill)
         "env": {
             "ANTHROPIC_BASE_URL": "https://127.0.0.1:{port}",
             "NODE_EXTRA_CA_CERTS": "{trust_pem}",
@@ -147,13 +147,19 @@ COMPONENTS = {
         "summary": f"deny {len(DENY_TOOLS)} tools we never use, so their definitions aren't sent",
         "deny": DENY_TOOLS,
     },
+    "guard": {
+        "summary": "token guard hook, silent unless a rule fires: denies whole-file Reads of big files and transcripts, "
+                   "notes whole-file rewrites and files growing past 250 lines; inline Bash output capped at 8000 chars",
+        "settings": {"bashOutputMaxChars": 8000},
+        "hooks": {"PreToolUse": "{python} {guard}", "PostToolUse": "{python} {guard}"},
+    },
     "continue": {
         "summary": "stop at 150k context and continue in a fresh session in a new terminal tab (no tokens spent)",
         "hooks": {"UserPromptSubmit": "{python} {gate}", "PreToolUse": "{python} {gate}"},
     },
 }
 
-ORDER = ["proxy", "prompts", "wrapper", "lean", "deny", "continue"]
+ORDER = ["proxy", "prompts", "wrapper", "lean", "deny", "guard", "continue"]
 
 # Subcommands of Claude Code (`claude --help`, 2.1.332): the wrapper passes these through
 # untouched (no proxy check, no extra flags).
