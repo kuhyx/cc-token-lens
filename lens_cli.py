@@ -280,7 +280,7 @@ def parser():
     d.add_argument("n", nargs="?")
     s = sub.add_parser("setup", help="install / remove our lean Claude Code setup (proxy, cut prompts, ...)")
     s.add_argument("action", choices=["plan", "install", "uninstall", "status"])
-    s.add_argument("--only", help="comma-separated components: proxy,prompts,wrapper,lean,deny,continue")
+    s.add_argument("--only", help="comma-separated components: proxy,prompts,wrapper,lean,deny,guard,continue")
     s.add_argument("--skip", help="comma-separated components to leave out")
     s.add_argument("--port", type=int, help="cc_strip_proxy port (default 47823)")
     s.add_argument("--no-service", action="store_true", help="no autostart entry; the wrapper starts the proxy")
