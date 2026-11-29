@@ -20,6 +20,8 @@ fails to start falls through to the next one.
   zellij     inside zellij ($ZELLIJ): a new pane
   wezterm    inside WezTerm ($WEZTERM_PANE): a new tab
   kitty      inside kitty with remote control on: a new tab
+  terminator inside Terminator: a tab beside you, else a window on your i3
+             workspace (cc_continue_linux.py)
   iterm      macOS iTerm2 ($TERM_PROGRAM=iTerm.app): a new tab
   terminal   macOS: a new Terminal.app window
   wt         Windows Terminal ($WT_SESSION, or wt.exe on PATH): a new tab
@@ -44,6 +46,8 @@ import sys
 import time
 import uuid
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)  # cc_continue_linux.py
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.path.join(HOME, ".claude")
 MIN_PROMPT = os.path.join(CLAUDE_DIR, "min-system-prompt.txt")
@@ -133,10 +137,11 @@ def posix_script(argv: list[str], cwd: str) -> str:
     """sh script: cd, ensure the proxy, run claude, then stay open in the user's shell."""
     # tmux/screen/zellij windows get their server's environment, not ours: drop the
     # capped session's runtime variables there too.
-    parts = [f"cd {shlex.quote(cwd)}", "unset " + " ".join(RUNTIME_ENV)]
+    # A Terminator tab is started by the running Terminator, with its PATH: pass ours.
+    parts = [f"cd {shlex.quote(cwd)}", "unset " + " ".join(RUNTIME_ENV), f"export PATH={shlex.quote(clean_env()['PATH'])}"]
     if os.path.isfile(CTL):
         parts.append(f"{shlex.quote(sys.executable)} {shlex.quote(CTL)} ensure")
-    reset = r"printf '\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?2004l\033[?25h'"
+    reset = r"printf '\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?2004l\033[?25h'; stty sane 2>/dev/null"
     return "; ".join(parts) + f"; {shlex.join(argv)}; {reset}; exec \"${{SHELL:-/bin/sh}}\" -i"
 
 
@@ -316,6 +321,13 @@ def emulator_argv(exe: str, cwd: str, script: str) -> list[str]:
     return [exe, *pre, "sh", "-c", script]
 
 
+def r_terminator(ctx):
+    if WINDOWS or MACOS:
+        return None
+    import cc_continue_linux
+    return cc_continue_linux.terminator_launch(ctx["cwd"], ctx["script"], ctx["env"])
+
+
 def r_emulator(ctx):
     if WINDOWS or MACOS or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return None
@@ -341,8 +353,12 @@ def _notify(title: str, body: str, env: dict):
 def r_headless(ctx):
     sid = str(uuid.uuid4())
     log = os.path.splitext(ctx["handoff"])[0] + ".log"
+    scope = []
+    if not (WINDOWS or MACOS):  # its own systemd scope: closing the old terminal doesn't end it
+        import cc_continue_linux
+        scope = cc_continue_linux.systemd_scope(ctx["name"])
     with open(log, "ab") as f:
-        subprocess.Popen([*ctx["argv"][:-1], "--session-id", sid, "-p", ctx["argv"][-1]], cwd=ctx["cwd"],
+        subprocess.Popen([*scope, *ctx["argv"][:-1], "--session-id", sid, "-p", ctx["argv"][-1]], cwd=ctx["cwd"],
                          env=ctx["env"], stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
                          **_detach_kw())
     resume = f"cd {ctx['cwd']} && claude --resume {sid}"
@@ -351,8 +367,8 @@ def r_headless(ctx):
 
 
 ROUTES = [("custom", r_custom), ("tmux", r_tmux), ("screen", r_screen), ("zellij", r_zellij),
-          ("wezterm", r_wezterm), ("kitty", r_kitty), ("iterm", r_iterm), ("terminal", r_terminal),
-          ("wt", r_wt), ("console", r_console), ("emulator", r_emulator), ("headless", r_headless)]
+          ("wezterm", r_wezterm), ("kitty", r_kitty), ("terminator", r_terminator), ("iterm", r_iterm),
+          ("terminal", r_terminal), ("wt", r_wt), ("console", r_console), ("emulator", r_emulator), ("headless", r_headless)]
 
 
 def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = False) -> dict:

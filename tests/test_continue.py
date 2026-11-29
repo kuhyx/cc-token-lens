@@ -177,6 +177,32 @@ class EmulatorArgs(unittest.TestCase):
             self.m.shutil.which = old
 
 
+class TerminatorRoute(unittest.TestCase):
+    """Inside Terminator: a tab only when --new-tab lands in the caller's window."""
+
+    def setUp(self):
+        sys.path.insert(0, FILES)
+        import cc_continue_linux
+        self.m = cc_continue_linux
+
+    def test_choose_route(self):
+        self.assertEqual(self.m.choose_route("a", ["a", "b"], {"a": "w1"}), "tab")
+        self.assertEqual(self.m.choose_route("b", ["a", "b"], {"a": "w1", "b": "w1"}), "tab")
+        self.assertEqual(self.m.choose_route("b", ["a", "b"], {"a": "w1", "b": "w2"}), "window")
+        self.assertEqual(self.m.choose_route("", ["a"], {"a": "w1"}), "window")
+
+    def test_workspace_of_title(self):
+        win = lambda i, t: {"window": i, "name": t, "window_properties": {"class": "Terminator"}}
+        tree = {"nodes": [{"type": "workspace", "name": "2", "nodes": [win(7, "* claude"), win(8, "other")]},
+                          {"type": "workspace", "name": "5", "nodes": [win(9, "other")]}]}
+        self.assertEqual(self.m.workspace_of_title(tree, "! claude"), "2")  # leading glyph ignored
+        self.assertIsNone(self.m.workspace_of_title(tree, "other"))  # ambiguous
+
+    def test_script_exports_path(self):
+        import cc_continue_launch
+        self.assertIn("export PATH=", cc_continue_launch.posix_script(["claude"], "/w"))
+
+
 class HandoffActions(unittest.TestCase):
     """Tool one-liners stay short: a read-only Bash call keeps only its description."""
 

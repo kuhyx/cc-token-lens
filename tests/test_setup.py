@@ -96,7 +96,7 @@ class SetupRoundTrip(unittest.TestCase):
         for p in ("scripts/cc_strip_proxy.py", "scripts/cc_strip_ctl.py", "hooks/cc_strip_pending.py",
                   "scripts/cc_strip_rules.py", "scripts/cc_strip_specs.py",
                   "min-system-prompt.txt", "scripts/cc_continue_gate.py", "scripts/cc_continue_handoff.py",
-                  "scripts/cc_continue_launch.py", "scripts/cc_guard.py"):
+                  "scripts/cc_continue_launch.py", "scripts/cc_continue_linux.py", "scripts/cc_guard.py"):
             self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", p)), p)
         for _ in range(50):
             if not self.health():
