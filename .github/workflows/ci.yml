@@ -13,9 +13,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.13"]
-        include:
-          - os: ubuntu-latest
-            python: "3.9"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,6 +29,15 @@ jobs:
           python cc-token-lens --no-window --port 4600
           python -c "import urllib.request,json;d=json.load(urllib.request.urlopen('http://127.0.0.1:4600/api/folders'));print(d);assert 'folders' in d"
           python -c "import urllib.request;h=urllib.request.urlopen('http://127.0.0.1:4600/').read().decode();assert 'Token' in h, h[:300]"
+
+  oldest-python:
+    name: python:3.9 container (oldest supported)
+    runs-on: ubuntu-latest
+    container: python:3.9-slim
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq openssl git >/dev/null
+      - uses: actions/checkout@v4
+      - run: python -m unittest discover -s tests -v
 
   arch:
     name: archlinux / system Python

@@ -11,6 +11,7 @@ import unittest
 import http.client
 import http.server
 import shutil
+import signal
 
 sys.path.insert(0, os.path.dirname(__file__))
 from helpers import FILES, fake_home, free_port  # noqa: E402
@@ -88,7 +89,7 @@ class EndToEnd(unittest.TestCase):
         self.cert_dir = os.path.join(self.home, ".claude", "cc_strip_proxy")
         env = dict(self.env, CC_STRIP_PORT=str(self.port), CC_STRIP_UPSTREAM=f"127.0.0.1:{self.up.server_address[1]}",
                    CC_STRIP_UPSTREAM_CAFILE=self.up_cert)
-        self.proc = subprocess.Popen([sys.executable, "-I", os.path.join(FILES, "cc_strip_proxy.py")], env=env,
+        self.proc = subprocess.Popen([sys.executable, "-I", "-X", "faulthandler", os.path.join(FILES, "cc_strip_proxy.py")], env=env,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
     def tearDown(self):
@@ -121,7 +122,14 @@ class EndToEnd(unittest.TestCase):
                 last = e
                 time.sleep(0.2)
         else:
-            self.fail(f"proxy never answered: {last}; stderr: {self.proc.stderr.read1(4000) if self.proc.poll() is not None else ''}")
+            if self.proc.poll() is None and hasattr(signal, "SIGABRT") and os.name != "nt":
+                os.kill(self.proc.pid, signal.SIGABRT)  # faulthandler: every thread's stack -> stderr
+            try:
+                _out, err = self.proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                _out, err = self.proc.communicate()
+            self.fail(f"proxy never answered: {last!r}\nproxy stderr:\n{err.decode(errors='replace')[-6000:]}")
         self.assertEqual(len(self.seen), 1)
         sent = self.seen[0]
         self.assertNotIn("# Environment", json.dumps(sent))

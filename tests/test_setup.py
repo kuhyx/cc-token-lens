@@ -33,6 +33,13 @@ class SetupRoundTrip(unittest.TestCase):
         run([LENS, "setup", "uninstall"], self.env)  # never leave a proxy running
         shutil.rmtree(self.home, ignore_errors=True)
 
+    def proxy_log(self):
+        try:
+            with open(os.path.join(self.home, ".claude", "cache", "cc_strip_proxy", "proxy.log"), errors="replace") as f:
+                return f.read()[-6000:]
+        except OSError as e:
+            return repr(e)
+
     def health(self):
         code = ("import importlib.util,sys;s=importlib.util.spec_from_file_location('c',sys.argv[1]);"
                 "m=importlib.util.module_from_spec(s);s.loader.exec_module(m);sys.exit(0 if m.health(int(sys.argv[2])) else 1)")
@@ -48,7 +55,7 @@ class SetupRoundTrip(unittest.TestCase):
 
     def test_install_then_uninstall(self):
         r = run([LENS, "setup", "install", "--yes", "--no-service", "--port", str(self.port)], self.env)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr + "\nproxy.log:\n" + self.proxy_log())
         with open(self.settings) as f:
             s = json.load(f)
         self.assertEqual(s["model"], "opus")
