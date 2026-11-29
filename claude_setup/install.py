@@ -42,7 +42,7 @@ def describe(comps, port):
             lines.append(f"      settings.json hooks.{ev} += {_fill(cmd, port)}")
         if c == "proxy":
             k = service.kind()
-            lines.append(f"      files: {PROXY} (+ {", ".join(PROXY_MODULES)} beside it), {CTL}, {HOOK}, TLS cert in {os.path.dirname(TRUST)}")
+            lines.append(f"      files: {PROXY} (+ {', '.join(PROXY_MODULES)} beside it), {CTL}, {HOOK}, TLS cert in {os.path.dirname(TRUST)}")
             lines.append(f"      autostart: {service.path_for(k) if k else 'none (started on demand by the wrapper)'}")
         if c == "wrapper":
             lines.append(f"      file: {MIN_PROMPT} (empty system prompt)")
