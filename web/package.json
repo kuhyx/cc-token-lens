@@ -1,0 +1,17 @@
+{
+  "name": "cc-token-lens-web",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev --host 127.0.0.1 --port 4517",
+    "build": "astro build",
+    "start": "node dist/server/entry.mjs"
+  },
+  "dependencies": {
+    "@astrojs/node": "^11.1.14",
+    "astro": "^7.4.13"
+  },
+  "engines": {
+    "node": ">=22.23"
+  }
+}

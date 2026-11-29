@@ -1,0 +1,96 @@
+# cc-token-lens
+
+See what every Claude Code API request contains and what it costs. Optionally, install a
+lean Claude Code setup that sends less of it.
+
+Runs on **Linux (Arch, Ubuntu, …), macOS and Windows**. MIT licensed.
+
+## What it does
+
+**Token lens (read-only, offline).** Claude Code writes every API request into its session
+transcripts (`~/.claude/projects/**.jsonl`). The lens rebuilds each request from them and
+splits it into parts: system prompt sections, each tool definition, CLAUDE.md, reminders,
+your prompt, tool results and earlier turns. For each part it shows the token count.
+- Totals per request are **exact** (the API's own `usage`).
+- Earlier assistant turns are **measured** (their reported `output_tokens`).
+- The other parts are **estimated**, then scaled so they add up to the exact total.
+  Claude's tokenizer isn't public, so an exact split per part isn't possible offline.
+- **Dry run:** the web UI can start Claude Code against a local fake API to see what a
+  fresh session in any folder *would* send. Nothing reaches Anthropic and no tokens
+  are spent. Optionally it asks the free `count_tokens` endpoint for the exact size.
+
+**Lean setup (`cc-token-lens setup`, opt-in).** This is the setup we use to make every
+request smaller. Each component can be picked on its own:
+
+| component | what it does |
+|---|---|
+| `proxy` | `cc_strip_proxy`: a TLS proxy on `127.0.0.1:47823`, between Claude Code and `api.anthropic.com`. It removes the `# Environment` block and your `userEmail` from requests, drops the `EndConversation` tool, and sends shorter wording for the Bash/Read/Edit tool descriptions. It makes its own localhost-only certificate, which only Claude Code trusts (`NODE_EXTRA_CA_CERTS`; nothing goes into the system trust store). It starts at login via systemd (Linux), launchd (macOS) or the Startup folder (Windows). It also adds a hook that tells you when a Claude Code update brings tool text the proxy can't shorten yet. |
+| `prompts` | removes built-in prompt sentences (`CLAUDE_CODE_REMOVE_PROMPT_STRINGS`), the git instructions, the attribution header and automatic CLAUDE.md loading |
+| `wrapper` | adds a `claude` shell function (bash/zsh, PowerShell). It makes sure the proxy is running, then starts every interactive session with an empty `--system-prompt-file` and `--strict-mcp-config` |
+| `lean` | turns off optional features that add to every request: bundled skills, auto memory, claude.ai connector/plugin/skill sync, advisor tool, artifacts, away summaries, Claude in Chrome by default |
+| `deny` | adds `permissions.deny` for 35 tools we never use (among them **Write, Agent, WebFetch, WebSearch**), so their definitions aren't sent. Skip this one if you use those tools: `--skip deny` |
+
+These are strong choices. With an empty system prompt and fewer tools, Claude behaves
+differently from stock Claude Code. Run `plan` first and read it.
+
+## Install
+
+You need **Python ≥ 3.9**. The web UI also needs **Node.js ≥ 22.23**; without Node,
+`cc-token-lens classic` gives you a Tk UI that needs Python only.
+
+```sh
+git clone https://github.com/kuhyx/cc-token-lens
+cd cc-token-lens
+./cc-token-lens              # Linux / macOS
+cc-token-lens.cmd            # Windows (cmd or PowerShell)
+```
+
+The first start runs `npm ci` and builds the UI. After that it starts at once and opens
+an app window (Chrome/Chromium/Edge/Brave `--app` if one is installed, else your
+default browser). To put it on your PATH: `ln -s "$PWD/cc-token-lens" ~/.local/bin/`.
+
+Linux packages for the Tk UI: Arch `pacman -S python tk`, Ubuntu `apt install python3-tk`.
+For the setup's TLS certificate you need either the `cryptography` Python package or the
+`openssl` command. Linux and macOS ship `openssl`; on Windows it comes with Git for Windows.
+
+## Usage
+
+```
+cc-token-lens                       web UI (production build)
+cc-token-lens --dev                 web UI through `astro dev`, reloads on source changes
+cc-token-lens --no-window           only start the server, print its URL
+cc-token-lens classic [file.jsonl]  Tk UI
+cc-token-lens dump <file.jsonl> [n] one request's breakdown, on stdout
+
+cc-token-lens setup plan            show exactly what install would change
+cc-token-lens setup install         apply it (asks first; --yes to skip the question)
+cc-token-lens setup status          what is applied, is the proxy answering
+cc-token-lens setup uninstall       revert everything install did
+    --only proxy,prompts   --skip deny   --port N   --no-service   --link
+```
+
+### How uninstall stays safe
+
+`install` records every change in `~/.claude/cc-token-lens/install.json`:
+- **Settings keys:** the value before and the value written.
+- **Files:** a different file that was already there is backed up first.
+- **Shell profiles:** the wrapper sits between `# >>> cc-token-lens setup >>>` markers.
+
+`uninstall` puts back the old value only where the key still holds what `install` wrote.
+Anything you changed afterwards is kept and reported. If your shell profile already
+defines its own `claude` function, the setup leaves it alone and tells you which flags
+to add.
+
+## Development
+
+```sh
+python -m unittest discover -s tests -v   # stdlib only; uses a throw-away HOME
+```
+
+The tests include a full `install` → `uninstall` round trip and a request sent through
+the real proxy to a fake TLS upstream. CI runs them on Ubuntu, macOS, Windows and an
+Arch Linux container, and builds and starts the web UI on each.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

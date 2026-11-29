@@ -1,0 +1,133 @@
+"""cc_strip_proxy: pure strip functions, and one request end to end through a fake upstream."""
+import importlib.util
+import json
+import os
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import unittest
+import http.client
+import http.server
+import shutil
+
+sys.path.insert(0, os.path.dirname(__file__))
+from helpers import FILES, fake_home, free_port  # noqa: E402
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(FILES, name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ENV_MSG = {"role": "user", "content": [{"type": "text", "text": "# Environment\nWorking directory: /x\n"}]}
+EMAIL_TEXT = ("<system-reminder>\nAs you answer the user's questions, you can use the following context:\n"
+              "# userEmail\nme@example.com\n\nClaude Code attached this context automatically.</system-reminder>\n")
+
+
+class Strip(unittest.TestCase):
+    def setUp(self):
+        self.p = load("cc_strip_proxy")
+
+    def test_environment_block_dropped_and_turns_merged(self):
+        msgs = [ENV_MSG, {"role": "user", "content": [{"type": "text", "text": "hello"}]}]
+        out, st = self.p.strip_messages(msgs)
+        self.assertEqual(st["env"], 1)
+        self.assertEqual(out, [{"role": "user", "content": [{"type": "text", "text": "hello"}]}])
+        self.assertEqual(msgs[0], ENV_MSG, "input must not be modified")
+
+    def test_email_removed(self):
+        msgs = [{"role": "user", "content": [{"type": "text", "text": EMAIL_TEXT}, {"type": "text", "text": "hi"}]}]
+        out, st = self.p.strip_messages(msgs)
+        self.assertEqual(st["email"], 1)
+        self.assertNotIn("me@example.com", json.dumps(out))
+        self.assertIn("hi", json.dumps(out))
+
+    def test_end_conversation_tool_dropped(self):
+        tools = [{"name": "EndConversation", "description": "x", "input_schema": {}},
+                 {"name": "Custom", "description": "y", "input_schema": {}}]
+        out, _st = self.p.strip_tools(tools)
+        self.assertEqual([t["name"] for t in out], ["Custom"])
+
+
+class EndToEnd(unittest.TestCase):
+    """Claude Code -> proxy (TLS, our cert) -> fake api.anthropic.com (TLS, its own cert)."""
+
+    def setUp(self):
+        self.home, self.env = fake_home()
+        ctl = load("cc_strip_ctl")
+        up_dir = os.path.join(self.home, "upstream")
+        self.up_cert, up_key = os.path.join(up_dir, "cert.pem"), os.path.join(up_dir, "key.pem")
+        ctl.new_cert(self.up_cert, up_key)
+        self.seen = []
+        seen = self.seen
+
+        class Up(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                body = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Up)
+        sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        sctx.load_cert_chain(self.up_cert, up_key)
+        self.up.socket = sctx.wrap_socket(self.up.socket, server_side=True)
+        threading.Thread(target=self.up.serve_forever, daemon=True).start()
+
+        self.port = free_port()
+        self.cert_dir = os.path.join(self.home, ".claude", "cc_strip_proxy")
+        env = dict(self.env, CC_STRIP_PORT=str(self.port), CC_STRIP_UPSTREAM=f"127.0.0.1:{self.up.server_address[1]}",
+                   CC_STRIP_UPSTREAM_CAFILE=self.up_cert)
+        self.proc = subprocess.Popen([sys.executable, "-I", os.path.join(FILES, "cc_strip_proxy.py")], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+    def tearDown(self):
+        self.proc.kill()
+        self.proc.wait()
+        self.proc.stderr.close()
+        self.up.shutdown()
+        self.up.server_close()
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def test_request_is_stripped_on_the_way(self):
+        trust = os.path.join(self.cert_dir, "trust.pem")
+        deadline = time.time() + 20
+        while not os.path.exists(trust) and time.time() < deadline:
+            time.sleep(0.1)
+        ctx = ssl.create_default_context(cafile=trust)
+        body = {"model": "m", "messages": [ENV_MSG, {"role": "user", "content": "hello"}],
+                "tools": [{"name": "EndConversation", "description": "x", "input_schema": {}}]}
+        last = None
+        while time.time() < deadline:
+            try:
+                c = http.client.HTTPSConnection("127.0.0.1", self.port, context=ctx, timeout=5)
+                c.request("POST", "/v1/messages", json.dumps(body), {"Content-Type": "application/json"})
+                r = c.getresponse()
+                self.assertEqual(r.status, 200)
+                self.assertEqual(json.loads(r.read()), {"ok": True})
+                c.close()
+                break
+            except (ConnectionError, OSError) as e:
+                last = e
+                time.sleep(0.2)
+        else:
+            self.fail(f"proxy never answered: {last}; stderr: {self.proc.stderr.read1(4000) if self.proc.poll() is not None else ''}")
+        self.assertEqual(len(self.seen), 1)
+        sent = self.seen[0]
+        self.assertNotIn("# Environment", json.dumps(sent))
+        self.assertEqual(sent["tools"], [])
+        self.assertIn("hello", json.dumps(sent["messages"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

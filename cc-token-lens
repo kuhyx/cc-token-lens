@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""cc-token-lens launcher (Linux / macOS; on Windows use cc-token-lens.cmd). See lens_cli.py."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from lens_cli import main  # noqa: E402
+
+sys.exit(main())

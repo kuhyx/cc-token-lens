@@ -1,0 +1,116 @@
+"""`cc-token-lens setup install` then `uninstall` in a throw-away HOME puts everything back."""
+import json
+import os
+import shutil
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from helpers import ROOT, fake_home, free_port, run  # noqa: E402
+
+LENS = os.path.join(ROOT, "cc-token-lens")
+USER_SETTINGS = {"model": "opus", "env": {"FOO": "1"}, "permissions": {"deny": ["Write"]},
+                 "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}
+USER_RC = "alias ll='ls -l'\n"
+
+
+class SetupRoundTrip(unittest.TestCase):
+    def setUp(self):
+        self.home, self.env = fake_home()
+        self.port = free_port()
+        os.makedirs(os.path.join(self.home, ".claude"))
+        self.settings = os.path.join(self.home, ".claude", "settings.json")
+        with open(self.settings, "w") as f:
+            json.dump(USER_SETTINGS, f, indent=2)
+        self.rc = os.path.join(self.home, ".bashrc")
+        with open(self.rc, "w", newline="") as f:
+            f.write(USER_RC)
+        with open(os.path.join(self.home, ".claude.json"), "w") as f:
+            json.dump({"numStartups": 3}, f)
+
+    def tearDown(self):
+        run([LENS, "setup", "uninstall"], self.env)  # never leave a proxy running
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def health(self):
+        code = ("import importlib.util,sys;s=importlib.util.spec_from_file_location('c',sys.argv[1]);"
+                "m=importlib.util.module_from_spec(s);s.loader.exec_module(m);sys.exit(0 if m.health(int(sys.argv[2])) else 1)")
+        ctl = os.path.join(self.home, ".claude", "scripts", "cc_strip_ctl.py")
+        return run(["-c", code, ctl, str(self.port)], self.env).returncode == 0
+
+    def test_plan_changes_nothing(self):
+        r = run([LENS, "setup", "plan", "--port", str(self.port)], self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("CLAUDE_CODE_REMOVE_PROMPT_STRINGS", r.stdout)
+        with open(self.settings) as f:
+            self.assertEqual(json.load(f), USER_SETTINGS)
+
+    def test_install_then_uninstall(self):
+        r = run([LENS, "setup", "install", "--yes", "--no-service", "--port", str(self.port)], self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(self.settings) as f:
+            s = json.load(f)
+        self.assertEqual(s["model"], "opus")
+        self.assertEqual(s["env"]["FOO"], "1")
+        self.assertEqual(s["env"]["ANTHROPIC_BASE_URL"], f"https://127.0.0.1:{self.port}")
+        self.assertTrue(os.path.isfile(s["env"]["NODE_EXTRA_CA_CERTS"]))
+        sys.path.insert(0, ROOT)
+        from claude_setup import profile
+        self.assertEqual(json.loads(s["env"]["CLAUDE_CODE_REMOVE_PROMPT_STRINGS"]), profile.REMOVE_PROMPT_STRINGS)
+        self.assertIn("Monitor", s["permissions"]["deny"])
+        self.assertEqual(s["permissions"]["deny"].count("Write"), 1)
+        self.assertTrue(any("cc_strip_pending.py" in h["command"] for g in s["hooks"]["UserPromptSubmit"] for h in g["hooks"]))
+        with open(os.path.join(self.home, ".claude.json")) as f:
+            self.assertEqual(json.load(f), {"numStartups": 3, "claudeInChromeDefaultEnabled": False})
+        with open(self.rc) as f:
+            rc = f.read()
+        self.assertTrue(rc.startswith(USER_RC))
+        self.assertIn("--strict-mcp-config", rc)
+        self.assertTrue(os.path.isfile(os.path.join(self.home, ".claude", "min-system-prompt.txt")))
+        self.assertTrue(self.health(), "proxy not answering after install")
+
+        st = run([LENS, "setup", "status", "--port", str(self.port)], self.env)
+        self.assertIn("answering", st.stdout)
+
+        r = run([LENS, "setup", "uninstall"], self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(self.settings) as f:
+            self.assertEqual(json.load(f), USER_SETTINGS)
+        with open(self.rc, newline="") as f:
+            self.assertEqual(f.read(), USER_RC)
+        with open(os.path.join(self.home, ".claude.json")) as f:
+            self.assertEqual(json.load(f), {"numStartups": 3})
+        for p in ("scripts/cc_strip_proxy.py", "scripts/cc_strip_ctl.py", "hooks/cc_strip_pending.py",
+                  "min-system-prompt.txt"):
+            self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", p)), p)
+        for _ in range(50):
+            if not self.health():
+                break
+            time.sleep(0.1)
+        self.assertFalse(self.health(), "proxy still answering after uninstall")
+
+    def test_user_edit_survives_uninstall(self):
+        run([LENS, "setup", "install", "--yes", "--no-service", "--only", "lean", "--port", str(self.port)], self.env)
+        with open(self.settings) as f:
+            s = json.load(f)
+        s["autoMemoryEnabled"] = True  # the user changed a value we wrote
+        with open(self.settings, "w") as f:
+            json.dump(s, f)
+        r = run([LENS, "setup", "uninstall"], self.env)
+        self.assertIn("autoMemoryEnabled", r.stdout)
+        with open(self.settings) as f:
+            s = json.load(f)
+        self.assertTrue(s["autoMemoryEnabled"])
+        self.assertNotIn("disableBundledSkills", s)
+
+    def test_existing_claude_function_is_not_overwritten(self):
+        with open(self.rc, "a") as f:
+            f.write("claude() { command claude \"$@\"; }\n")
+        r = run([LENS, "setup", "install", "--yes", "--no-service", "--only", "wrapper", "--port", str(self.port)], self.env)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("already defines its own `claude`", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

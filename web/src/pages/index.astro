@@ -1,0 +1,512 @@
+---
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Token Lens — what your next Claude Code prompt costs</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%23b18cff' stroke-width='5'/></svg>" />
+</head>
+<body>
+  <div class="glow"></div>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="30" height="30"><circle cx="16" cy="16" r="12" fill="none" stroke="url(#g)" stroke-width="5"/><defs><linearGradient id="g"><stop offset="0" stop-color="#ff6b81"/><stop offset="1" stop-color="#5aa9ff"/></linearGradient></defs></svg>
+      <div>
+        <h1>Token Lens</h1>
+        <p>What Claude Code would send if you pressed <kbd>Enter</kbd> right now</p>
+      </div>
+    </div>
+    <div class="pill" title="Claude Code is run against a fake API on 127.0.0.1; all other traffic goes to a dead proxy. Nothing reaches Anthropic.">
+      <span class="dot"></span> 0 tokens spent · local dry run
+    </div>
+  </header>
+  <div class="watchbar"><div id="watch" class="watch" title="Settings, CLAUDE.md/AGENTS.md, rules, skills, agents, MCP config, plugins and the Claude Code version are checked every 1.5 s; any change re-captures automatically."><span class="wdot"></span><span id="watchtxt">Watching your Claude Code setup…</span></div></div>
+  
+
+  <main>
+    <section class="controls card">
+      <label class="field grow">
+        <span>Folder you'd start Claude Code in</span>
+        <input id="folder" list="folders" spellcheck="false" />
+        <datalist id="folders"></datalist>
+      </label>
+      <div class="field">
+        <span>Mode</span>
+        <div class="seg" id="mode">
+          <button data-mode="interactive" class="on">Interactive</button>
+          <button data-mode="print">claude -p</button>
+        </div>
+      </div>
+      <button id="refresh" class="primary">↻ Re-capture</button>
+    </section>
+
+    <section class="card promptcard">
+      <textarea id="prompt" rows="3" placeholder="Type the prompt you're about to send… (updates live)"></textarea>
+    </section>
+
+    <section id="error" class="card error" hidden></section>
+
+    <section class="hero card" id="hero">
+      <div class="hero-left">
+        <div class="kicker">A brand-new session's first request would be</div>
+        <div class="big"><span class="approx">≈</span><span id="total">—</span><small>input tokens</small></div>
+        <div class="split">
+          <div><b id="fixed">—</b><span>sent before you type a word</span></div>
+          <div><b id="mine" class="mine">—</b><span>your prompt</span></div>
+          <div><b id="pct">—</b><span>of the 200k context window</span></div>
+        </div>
+        <p class="sentence" id="sentence"></p>
+      </div>
+      <div class="hero-right">
+        <svg id="donut" viewBox="0 0 220 220"></svg>
+        <ul class="legend" id="legend"></ul>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="sechead"><h2>Where every token goes</h2><span class="muted">area = tokens · click a tile to jump to its exact text</span></div>
+      <div id="treemap" class="treemap"></div>
+    </section>
+
+    <section class="cards" id="cats"></section>
+
+    <section class="card">
+      <div class="sechead">
+        <h2>The exact request</h2>
+        <div class="actions">
+          <button id="expand">Expand all</button>
+          <button id="collapse">Collapse all</button>
+          <button id="rawbtn">Raw JSON</button>
+          <button id="copy">Copy</button>
+        </div>
+      </div>
+      <p class="muted small">In the order the API reads it: tool definitions → system prompt → messages. This is the real body Claude Code produced, captured locally.</p>
+      <div id="blocks"></div>
+      <pre id="raw" class="raw" hidden></pre>
+    </section>
+
+    <footer id="foot" class="muted small"></footer>
+  </main>
+
+  <div id="tip" class="tip" hidden></div>
+  <div id="loading" class="loading" hidden><div class="spinner"></div><span>Running Claude Code against a local fake API…</span></div>
+
+  <script>
+    import { CATS, withPrompt } from "../lib/segment.mjs";
+    import { FIXED } from "../lib/fixed.mjs";
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const fmt = (n) => Math.round(n).toLocaleString("en-US");
+    const S = { parts: [], k: 1, calib: null, raw: null, mode: "interactive", prompt: "", data: null,
+      cwd: null, setup: null, busy: false, pending: null, lastTotal: null };
+    const clock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    function watchMsg(txt, cls = "") { $("watchtxt").innerHTML = txt; $("watch").className = "watch " + cls; }
+
+    // ---------- data ----------
+    async function loadFolders() {
+      const r = await fetch("/api/folders").then((r) => r.json());
+      $("folders").innerHTML = r.folders.map((f) => `<option value="${esc(f)}">`).join("");
+      $("folder").value = localStorage.getItem("cctl.folder") || r.folders[0] || r.home;
+    }
+    async function captureNow(auto) {
+      if (S.busy) return;
+      S.busy = true; S.pending = null;
+      const why = auto && auto.changed ? auto.changed : null;
+      if (why) watchMsg(`Setup changed (${esc(why.join(", ") || "config")}) — re-capturing…`, "busy");
+      else $("loading").hidden = false;
+      $("error").hidden = true;
+      const before = S.lastTotal;
+      try {
+        const res = await fetch("/api/simulate", { method: "POST", headers: { "content-type": "application/json", "x-cctl": "1" },
+          body: JSON.stringify({ cwd: $("folder").value, mode: S.mode, prompt: S.prompt }) });
+        S.cwd = $("folder").value;
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || res.statusText);
+        S.data = d; S.parts = d.parts; S.k = d.calib.k; S.calib = d.calib; S.raw = d.raw; S.setup = d.setup;
+        S.exact = d.exact || null;
+        // prompt typed while capturing: count that one too
+        if (S.prompt.trim() && S.exact && S.exact.prompt !== S.prompt) countPrompt();
+        localStorage.setItem("cctl.folder", $("folder").value);
+        const y = scrollY; renderAll(true); if (why) scrollTo(0, y);
+        S.lastTotal = current().total;
+        if (why) {
+          const delta = before == null ? "" : ` · ${S.lastTotal - before >= 0 ? "+" : "−"}${fmt(Math.abs(S.lastTotal - before))} tokens`;
+          watchMsg(`Auto-refreshed ${clock()} — ${esc(why.join(", ") || "setup")} changed${delta}`, "fresh");
+        } else watchMsg(`Watching your Claude Code setup · captured ${clock()}`);
+      } catch (e) {
+        $("error").hidden = false; $("error").textContent = "⚠ " + e.message;
+        watchMsg(`Capture failed ${clock()} — will retry on the next setup change`, "bad");
+        try { S.setup = (await fetch("/api/setup?cwd=" + encodeURIComponent(S.cwd)).then((r) => r.json())).hash || S.setup; } catch {}
+      } finally { $("loading").hidden = true; S.busy = false; }
+    }
+
+    // ---------- auto-refresh on setup changes ----------
+    // Poll a cheap fingerprint; once a change has settled for one poll
+    // (editors write in bursts), re-capture.
+    async function watchTick() {
+      if (S.busy || !S.setup || !S.cwd) return;
+      try {
+        const r = await fetch("/api/setup?cwd=" + encodeURIComponent(S.cwd)).then((r) => r.json());
+        if (!r.hash) return;
+        if (r.hash === S.setup) { S.pending = null; return; }
+        if (S.pending && S.pending.hash === r.hash) return captureNow({ changed: S.pending.changed });
+        S.pending = { hash: r.hash, changed: [...new Set([...(S.pending?.changed || []), ...r.changed])] };
+      } catch {}
+    }
+    setInterval(watchTick, 1500);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) watchTick(); });
+
+    // ---------- model ----------
+    // Exact numbers come from the free count_tokens endpoint (S.exact):
+    //   fixed = everything except the prompt, total = with the current prompt.
+    // Per-part numbers are the offline estimate scaled to add up to them.
+    function exactFor() {
+      const e = S.exact || {}, typed = S.prompt.trim() !== "";
+      const total = typed ? (e.prompt === S.prompt ? e.total : null) : e.fixed;
+      return { fixed: e.fixed ?? null, total: total ?? null };
+    }
+    function current() {
+      // exactTok: measured with count_tokens (e.g. the deferred-loading overhead), never scaled
+      const parts = withPrompt(S.parts, S.prompt).map((p, i) => ({ ...p, i, tok: p.exactTok ?? (p.zero ? 0 : p.est * S.k) }));
+      const ex = exactFor();
+      const scale = (list, target) => { const s = list.reduce((a, p) => a + p.tok, 0); if (s > 0) for (const p of list) p.tok *= Math.max(0, target) / s; };
+      const measured = parts.filter((p) => p.exactTok != null), known = measured.reduce((a, p) => a + p.tok, 0);
+      const mineP = parts.filter((p) => p.cat === "prompt"), restP = parts.filter((p) => p.cat !== "prompt" && p.exactTok == null);
+      if (ex.fixed != null) {
+        scale(restP, ex.fixed - known);
+        if (ex.total != null) {
+          const left = Math.max(0, ex.total - ex.fixed);
+          if (mineP.reduce((a, p) => a + p.tok, 0) > 0) scale(mineP, left); else if (mineP[0]) mineP[0].tok = left;
+        }
+      } else if (ex.total != null) scale(parts.filter((p) => p.exactTok == null), ex.total - known);
+      const cats = {};
+      for (const p of parts) {
+        const c = (cats[p.cat] ||= { id: p.cat, tok: 0, items: [] });
+        c.tok += p.tok; c.items.push(p);
+      }
+      const list = Object.values(cats).sort((a, b) => b.tok - a.tok);
+      const total = ex.total != null ? ex.total : parts.reduce((a, p) => a + p.tok, 0);
+      return { parts, cats: list, total, exact: ex.total != null, fixedExact: ex.fixed != null };
+    }
+
+    // ---------- render ----------
+    function renderAll(full) {
+      const m = current();
+      renderHero(m); renderTreemap(m); renderCats(m);
+      if (full) { renderBlocks(m); renderFoot(); }
+      else updatePromptBlock(m);
+    }
+
+    function renderHero(m) {
+      const mine = m.cats.find((c) => c.id === "prompt")?.tok || 0;
+      document.querySelector(".big .approx").textContent = m.exact ? "" : "≈";
+      $("total").textContent = fmt(m.total);
+      $("total").title = m.exact ? "exact: Anthropic's count_tokens endpoint (free, no tokens spent)" : "offline estimate";
+      $("fixed").textContent = fmt(m.total - mine);
+      $("mine").textContent = fmt(mine);
+      $("pct").textContent = (100 * m.total / 200000).toFixed(1) + "%";
+      const bits = m.cats.filter((c) => c.tok >= 1).map((c) => {
+        let s = `<b style="color:${CATS[c.id].color}">${fmt(c.tok)}</b> on ${esc(CATS[c.id].name.toLowerCase())}`;
+        if (c.id === "tools") {
+          const top = c.items.filter((x) => x.tok > 0).sort((a, b) => b.tok - a.tok).slice(0, 4);
+          s += ` (${top.map((x) => `${esc(x.label)} ${fmt(x.tok)}`).join(", ")}${c.items.length > 4 ? ", …" : ""})`;
+        }
+        return s;
+      });
+      $("sentence").innerHTML = `Your Claude Code session spends ${bits.join(", ")} — in total <b>${fmt(m.total)}</b> tokens, every time a new session starts.`;
+      // donut
+      const R = 85, C = 2 * Math.PI * R;
+      let off = 0, svg = `<circle cx="110" cy="110" r="${R}" fill="none" stroke="#1b2333" stroke-width="30"/>`;
+      for (const c of m.cats) {
+        const len = m.total ? (c.tok / m.total) * C : 0;
+        if (len < 0.5) continue;
+        svg += `<circle cx="110" cy="110" r="${R}" fill="none" stroke="${CATS[c.id].color}" stroke-width="30"
+          stroke-dasharray="${Math.max(0, len - 1.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 110 110)"><title>${esc(CATS[c.id].name)}: ${fmt(c.tok)}</title></circle>`;
+        off += len;
+      }
+      svg += `<text x="110" y="106" text-anchor="middle" class="dn">${fmt(m.total)}</text><text x="110" y="128" text-anchor="middle" class="dl">tokens</text>`;
+      $("donut").innerHTML = svg;
+      $("legend").innerHTML = m.cats.filter((c) => c.tok >= 1).map((c) =>
+        `<li><i style="background:${CATS[c.id].color}"></i>${esc(CATS[c.id].name)}<span>${(100 * c.tok / m.total).toFixed(1)}%</span></li>`).join("");
+    }
+
+    // squarified treemap
+    function squarify(items, x, y, w, h, out) {
+      items = items.filter((d) => d.v > 0);
+      if (!items.length) return out;
+      const total = items.reduce((a, d) => a + d.v, 0);
+      const scale = (w * h) / total;
+      let rest = items.map((d) => ({ ...d, a: d.v * scale }));
+      while (rest.length) {
+        const side = Math.min(w, h);
+        let row = [rest[0]], best = worst(row, side), i = 1;
+        while (i < rest.length) {
+          const cand = [...row, rest[i]], wv = worst(cand, side);
+          if (wv > best) break;
+          row = cand; best = wv; i++;
+        }
+        const ra = row.reduce((a, d) => a + d.a, 0);
+        if (w >= h) { const cw = ra / h; let cy = y; for (const d of row) { const ch = d.a / cw; out.push({ ...d, x, y: cy, w: cw, h: ch }); cy += ch; } x += cw; w -= cw; }
+        else { const ch = ra / w; let cx = x; for (const d of row) { const cw = d.a / ch; out.push({ ...d, x: cx, y, w: cw, h: ch }); cx += cw; } y += ch; h -= ch; }
+        rest = rest.slice(row.length);
+      }
+      return out;
+    }
+    function worst(row, side) {
+      const s = row.reduce((a, d) => a + d.a, 0), mx = Math.max(...row.map((d) => d.a)), mn = Math.min(...row.map((d) => d.a));
+      return Math.max((side * side * mx) / (s * s), (s * s) / (side * side * mn));
+    }
+
+    function renderTreemap(m) {
+      const el = $("treemap"), W = el.clientWidth, H = el.clientHeight;
+      // group by category first, then items inside each category block
+      const groups = squarify(m.cats.map((c) => ({ v: c.tok, c })), 0, 0, W, H, []);
+      let html = "";
+      for (const g of groups) {
+        const items = g.c.items.map((p) => ({ v: p.tok, p })).sort((a, b) => b.v - a.v);
+        const tiles = squarify(items, g.x, g.y, g.w, g.h, []);
+        for (const t of tiles) {
+          const p = t.p, col = CATS[p.cat].color, big = t.w > 70 && t.h > 34;
+          html += `<div class="tile" data-i="${p.i}" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--c:${col}">
+            ${big ? `<b>${esc(p.label)}</b><span>${fmt(p.tok)}</span>` : ""}</div>`;
+        }
+      }
+      el.innerHTML = html;
+    }
+
+    function renderCats(m) {
+      $("cats").innerHTML = m.cats.map((c) => {
+        const col = CATS[c.id].color;
+        const items = [...c.items].sort((a, b) => b.tok - a.tok);
+        const max = Math.max(1, ...items.map((x) => x.tok));
+        return `<div class="card cat" style="--c:${col}">
+          <div class="cathead"><i></i><h3>${esc(CATS[c.id].name)}</h3><b>${fmt(c.tok)}</b></div>
+          <div class="catpct">${(100 * c.tok / (m.total || 1)).toFixed(1)}% of the request</div>
+          <ul>${items.slice(0, 14).map((x) => `<li data-i="${x.i}" title="${esc(x.note || x.where)}">
+              <span class="lab">${esc(x.label)}${x.zero ? ' <em>deferred</em>' : ""}</span>
+              <span class="bar"><span style="width:${(100 * x.tok / max).toFixed(1)}%"></span></span>
+              <span class="num">${fmt(x.tok)}</span></li>`).join("")}
+            ${items.length > 14 ? `<li class="more">+ ${items.length - 14} more (${fmt(items.slice(14).reduce((a, x) => a + x.tok, 0))})</li>` : ""}
+          </ul></div>`;
+      }).join("");
+    }
+
+    function blockHtml(p) {
+      const col = CATS[p.cat].color;
+      const open = p.cat === "prompt" || p.cat === "claudemd";
+      const text = p.isPrompt && !S.prompt ? "(empty — type your prompt above)" : p.text;
+      const fx = p.fixed && FIXED[p.fixed];
+      return `<details class="blk" id="blk-${p.i}" style="--c:${col}" ${open ? "open" : ""}>
+        <summary><i></i><span class="cat">${esc(CATS[p.cat].name)}</span><span class="lab">${esc(p.label)}</span>
+          ${fx ? `<span class="fixed">${fx.icon || "🔒"} ${esc(fx.badge)}</span>` : ""}
+          <span class="where">${esc(p.where)}</span><span class="tok">${p.zero ? "0 · deferred" : (p.exactTok != null ? "" : "≈ ") + fmt(p.tok)}</span></summary>
+        <pre>${esc(text)}</pre>${fx ? fixedHtml(fx) : ""}</details>`;
+    }
+    function fixedHtml(fx) {
+      return `<div class="why">
+        <p><b>${esc(fx.heading || "Why it can't be removed.")}</b> ${esc(fx.why)}</p>
+        <p><b>Evidence</b></p><ul>${fx.proof.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+        ${fx.sources.length ? "<p><b>Sources</b></p>" : ""}${fx.sources.map((s) => `<div class="src">
+          <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a> <span class="url">${esc(s.url)}</span>
+          ${s.quotes.map((q) => `<blockquote>“${esc(q)}”</blockquote>`).join("")}</div>`).join("")}
+        <p class="muted small">${esc(fx.checked)}</p></div>`;
+    }
+    function renderBlocks(m) {
+      $("blocks").innerHTML = m.parts.map(blockHtml).join("");
+      $("raw").textContent = JSON.stringify(S.raw, null, 2);
+    }
+    function updatePromptBlock(m) {
+      for (const p of m.parts) if (p.isPrompt) {
+        const el = $("blk-" + p.i);
+        if (el) el.outerHTML = blockHtml(p);
+      }
+    }
+    function renderFoot() {
+      const c = S.calib, d = S.data, m = current(), e = S.exact || {};
+      const head = `Captured from Claude Code <b>${esc(d.version.split(" ")[0] || "")}</b> (${esc(d.mode)}, model ${esc(d.model)}) in ${d.ms} ms. Content is exact. `;
+      const est = `offline estimate (Claude's tokenizer isn't public), calibrated against the exact API usage of your last ${c.n} real sessions: ` +
+        `typical error ±${(100 * c.medianErr).toFixed(1)}%, 90% within ±${(100 * c.p90Err).toFixed(1)}%`;
+      const err = e.error || S.countErr;
+      let body;
+      if (m.exact) body = `The total is <b>exact</b>: Anthropic's free count_tokens endpoint (no tokens spent) counted this very request` +
+        (m.fixedExact ? (e.fixedVia ? ` (the part before your prompt: counted with a ${esc(e.fixedVia)}, minus its 1 token, because the API ` +
+          `can't count an empty prompt)` : ` with and without your prompt`) : ``) + `. Per-part numbers are an ${est}, scaled to add up to the exact ` +
+        (m.fixedExact ? `numbers.` : `total.`);
+      else if (!S.prompt.trim() && !m.fixedExact && !err) body = `Type a prompt to get the <b>exact</b> total (in this mode the prompt is the whole first message, so the request can't be counted without it). Until then: ${est}.`;
+      else body = `Token counts are an ${est}.`;
+      $("foot").innerHTML = head + body + (err ? ` <span class="bad">Exact count unavailable: ${esc(err)}</span>` : "");
+    }
+
+    // ---------- interactions ----------
+    function jump(i) {
+      const el = $("blk-" + i);
+      if (!el) return;
+      el.open = true;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200);
+    }
+    document.addEventListener("click", (e) => {
+      const t = e.target.closest("[data-i]");
+      if (t) jump(+t.dataset.i);
+    });
+    const tip = $("tip");
+    $("treemap").addEventListener("mousemove", (e) => {
+      const t = e.target.closest(".tile");
+      if (!t) return (tip.hidden = true);
+      const p = current().parts[+t.dataset.i];
+      tip.hidden = false;
+      tip.innerHTML = `<b style="color:${CATS[p.cat].color}">${esc(CATS[p.cat].name)}</b><div>${esc(p.label)}</div><div class="tt">≈ ${fmt(p.tok)} tokens</div><div class="muted small">${esc(p.text.slice(0, 160))}…</div>`;
+      tip.style.left = Math.min(e.clientX + 14, innerWidth - 340) + "px";
+      tip.style.top = e.clientY + 14 + "px";
+    });
+    $("treemap").addEventListener("mouseleave", () => (tip.hidden = true));
+
+    // exact total for the typed prompt (free count_tokens call, debounced)
+    let cdeb;
+    async function countPrompt() {
+      const p = S.prompt;
+      if (!p.trim() || !S.exact || S.exact.error) return;
+      try {
+        const r = await fetch("/api/count", { method: "POST", headers: { "content-type": "application/json", "x-cctl": "1" },
+          body: JSON.stringify({ prompt: p }) }).then((r) => r.json());
+        if (r.error) { S.countErr = r.error; renderFoot(); return; } // e.g. rate limit: next keystroke retries
+        S.countErr = null;
+        if (S.exact && r.prompt === S.prompt) { S.exact.prompt = r.prompt; S.exact.total = r.total; renderAll(false); renderFoot(); }
+      } catch {}
+    }
+    let deb;
+    $("prompt").addEventListener("input", (e) => {
+      S.prompt = e.target.value;
+      clearTimeout(deb); deb = setTimeout(() => S.parts.length && renderAll(false), 60);
+      clearTimeout(cdeb); cdeb = setTimeout(countPrompt, 500);
+    });
+    $("refresh").onclick = () => captureNow();
+    $("folder").addEventListener("change", () => captureNow());
+    $("mode").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      S.mode = b.dataset.mode;
+      for (const x of $("mode").children) x.classList.toggle("on", x === b);
+      captureNow();
+    });
+    $("expand").onclick = () => document.querySelectorAll(".blk").forEach((d) => (d.open = true));
+    $("collapse").onclick = () => document.querySelectorAll(".blk").forEach((d) => (d.open = false));
+    $("rawbtn").onclick = () => { $("raw").hidden = !$("raw").hidden; $("blocks").hidden = !$("raw").hidden; };
+    $("copy").onclick = () => navigator.clipboard.writeText($("raw").hidden ? current().parts.map((p) => p.text).join("\n") : $("raw").textContent);
+    addEventListener("resize", () => S.parts.length && renderTreemap(current()));
+
+    loadFolders().then(captureNow);
+  </script>
+
+  <style is:global>
+    :root { --bg:#0a0d14; --card:#111622; --line:#1e2635; --text:#e6ebf5; --muted:#8a96ab; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    [hidden] { display:none !important; }
+    body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 Inter, "Segoe UI", system-ui, -apple-system, sans-serif; }
+    .glow { position:fixed; inset:-30% -10% auto; height:70vh; background: radial-gradient(closest-side, #5aa9ff22, transparent), radial-gradient(closest-side at 70% 40%, #ff6b8118, transparent); pointer-events:none; z-index:0; }
+    header.top, main { position:relative; z-index:1; max-width:1280px; margin:0 auto; padding:0 24px; }
+    header.top { display:flex; align-items:center; justify-content:space-between; padding-top:26px; padding-bottom:10px; }
+    .brand { display:flex; gap:14px; align-items:center; }
+    h1 { margin:0; font-size:22px; letter-spacing:-.02em; }
+    .brand p { margin:0; color:var(--muted); font-size:14px; }
+    kbd { background:#1c2433; border:1px solid #2c374b; border-bottom-width:2px; border-radius:5px; padding:0 6px; font-size:12px; }
+    .pill { display:flex; align-items:center; gap:8px; padding:7px 14px; border-radius:99px; background:#0f2a1f; color:#6ff0b0; border:1px solid #1d5a40; font-size:13px; font-weight:600; }
+    .dot { width:8px; height:8px; border-radius:50%; background:#3ddc97; box-shadow:0 0 10px #3ddc97; }
+    main { display:flex; flex-direction:column; gap:18px; padding-bottom:60px; }
+    .card { background:linear-gradient(180deg,#131a28,#0f141f); border:1px solid var(--line); border-radius:16px; padding:18px 20px; }
+    .controls { display:flex; gap:16px; align-items:end; }
+    .field { display:flex; flex-direction:column; gap:6px; }
+    .field span { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+    .grow { flex:1; }
+    input, textarea { background:#0b0f18; color:var(--text); border:1px solid #263047; border-radius:10px; padding:10px 12px; font:inherit; outline:none; transition:border-color .15s; }
+    input:focus, textarea:focus { border-color:#5aa9ff; }
+    textarea { width:100%; resize:vertical; font-size:17px; min-height:84px; }
+    .promptcard { padding:12px; }
+    button { background:#1a2232; color:var(--text); border:1px solid #2a3449; border-radius:9px; padding:9px 14px; font:inherit; font-size:14px; cursor:pointer; }
+    button:hover { border-color:#4a5a78; }
+    button.primary { background:linear-gradient(135deg,#5aa9ff,#b18cff); color:#0a0d14; border:0; font-weight:700; }
+    .seg { display:flex; background:#0b0f18; border:1px solid #263047; border-radius:10px; padding:3px; }
+    .seg button { border:0; background:transparent; padding:7px 12px; color:var(--muted); }
+    .seg button.on { background:#1f2a3e; color:var(--text); }
+    .error { border-color:#6b2232; background:#1d0f14; color:#ffb3c0; }
+    .hero { display:grid; grid-template-columns: 1fr 380px; gap:24px; align-items:center; padding:26px 28px; }
+    .kicker { color:var(--muted); font-size:14px; }
+    .big { font-size:72px; font-weight:800; letter-spacing:-.04em; line-height:1.05; margin:6px 0 14px; background:linear-gradient(90deg,#fff,#b9c6e0); -webkit-background-clip:text; background-clip:text; color:transparent; }
+    .big .approx { font-weight:400; margin-right:6px; opacity:.6; }
+    .big small { font-size:18px; font-weight:500; letter-spacing:0; margin-left:12px; color:var(--muted); -webkit-text-fill-color:var(--muted); }
+    .split { display:flex; gap:28px; }
+    .split div { display:flex; flex-direction:column; }
+    .split b { font-size:22px; } .split span { color:var(--muted); font-size:13px; }
+    .split .mine { color:#ff6b81; }
+    .sentence { margin:18px 0 0; color:#c4cee0; font-size:15px; line-height:1.65; }
+    .hero-right { display:flex; gap:16px; align-items:center; }
+    #donut { width:200px; flex:none; }
+    #donut circle { transition: stroke-dasharray .35s, stroke-dashoffset .35s; }
+    .dn { fill:#fff; font-size:24px; font-weight:800; } .dl { fill:var(--muted); font-size:12px; }
+    .legend { list-style:none; margin:0; padding:0; font-size:13px; flex:1; }
+    .legend li { display:flex; align-items:center; gap:8px; padding:2px 0; }
+    .legend i, .cathead i, .blk summary i { width:10px; height:10px; border-radius:3px; background:var(--c); flex:none; }
+    .legend i { display:inline-block; }
+    .legend span { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
+    .sechead { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:12px; }
+    h2 { margin:0; font-size:18px; letter-spacing:-.01em; }
+    .muted { color:var(--muted); } .small { font-size:13px; }
+    .treemap { position:relative; height:420px; border-radius:12px; overflow:hidden; background:#0b0f18; }
+    .tile { position:absolute; border:1px solid var(--bg); background: color-mix(in srgb, var(--c) 78%, #000); padding:6px 8px; overflow:hidden; cursor:pointer; transition: filter .12s; display:flex; flex-direction:column; color:#0a0d14; }
+    .tile:hover { filter:brightness(1.18); z-index:2; }
+    .tile b { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .tile span { font-size:12px; font-weight:700; opacity:.75; }
+    .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap:18px; }
+    .cat { border-top:3px solid var(--c); }
+    .cathead { display:flex; align-items:center; gap:10px; }
+    .cathead h3 { margin:0; font-size:16px; flex:1; }
+    .cathead b { font-size:20px; color:var(--c); font-variant-numeric:tabular-nums; }
+    .catpct { color:var(--muted); font-size:12px; margin:2px 0 10px 20px; }
+    .cat ul { list-style:none; margin:0; padding:0; }
+    .cat li { display:grid; grid-template-columns: minmax(0,1.4fr) 1fr 60px; gap:10px; align-items:center; padding:4px 6px; border-radius:7px; font-size:13px; cursor:pointer; }
+    .cat li:hover { background:#1a2232; }
+    .cat li .lab { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cat li em { font-style:normal; font-size:11px; color:var(--muted); border:1px solid #333d52; border-radius:4px; padding:0 4px; }
+    .bar { height:7px; background:#1a2232; border-radius:9px; overflow:hidden; }
+    .bar span { display:block; height:100%; background:var(--c); border-radius:9px; }
+    .num { text-align:right; font-variant-numeric:tabular-nums; color:#c4cee0; }
+    .cat li.more { color:var(--muted); cursor:default; display:block; }
+    .actions { display:flex; gap:8px; }
+    .actions button { padding:6px 11px; font-size:13px; }
+    .blk { border:1px solid var(--line); border-left:4px solid var(--c); border-radius:10px; margin:8px 0; background:#0c1019; scroll-margin-top:20px; transition: box-shadow .3s; }
+    .blk.flash { box-shadow:0 0 0 2px var(--c); }
+    .blk summary { display:flex; gap:10px; align-items:center; padding:9px 12px; cursor:pointer; list-style:none; font-size:14px; }
+    .blk summary::-webkit-details-marker { display:none; }
+    .blk summary .cat { color:var(--c); font-weight:700; font-size:12px; text-transform:uppercase; letter-spacing:.05em; white-space:nowrap; }
+    .blk summary .lab { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .blk summary .where { color:#5c6880; font-family:ui-monospace,monospace; font-size:11px; }
+    .blk summary .tok { font-variant-numeric:tabular-nums; font-weight:700; min-width:90px; text-align:right; }
+    .blk summary .fixed { font-size:11px; font-weight:700; color:#ffcf6b; border:1px solid #6b5520; background:#2a2210; border-radius:999px; padding:2px 8px; white-space:nowrap; }
+    .why { padding:4px 16px 14px; border-top:1px solid var(--line); font-size:13px; line-height:1.55; color:#cdd6e6; }
+    .why p { margin:10px 0 4px; }
+    .why ul { margin:0; padding-left:20px; }
+    .why li { margin:3px 0; }
+    .why .src { margin:8px 0; }
+    .why .src a { color:#8ab8ff; font-weight:600; }
+    .why .src .url { color:#5c6880; font-family:ui-monospace,monospace; font-size:11px; }
+    .why blockquote { margin:5px 0 5px 4px; padding:4px 10px; border-left:3px solid #3a4560; color:#aeb8cc; font-style:italic; }
+    pre { margin:0; padding:12px 16px 16px; white-space:pre-wrap; word-break:break-word; font:12.5px/1.55 "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace; color:#cdd6e6; max-height:520px; overflow:auto; border-top:1px solid var(--line); }
+    .raw { border:1px solid var(--line); border-radius:10px; max-height:900px; }
+    .tip { position:fixed; z-index:50; width:320px; background:#0d121c; border:1px solid #2a3449; border-radius:10px; padding:10px 12px; font-size:13px; pointer-events:none; box-shadow:0 10px 30px #0008; }
+    .tip .tt { font-weight:700; margin:4px 0; }
+    .loading { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; background:#0a0d14cc; backdrop-filter: blur(3px); color:#c4cee0; }
+    .spinner { width:42px; height:42px; border-radius:50%; border:4px solid #2a3449; border-top-color:#b18cff; animation:spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .watchbar { position:relative; z-index:1; max-width:1280px; margin:0 auto 12px; padding:0 24px; }
+    .watch { display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); padding:5px 12px; border-radius:99px; border:1px solid var(--line); background:#0f141f; }
+    .wdot { width:8px; height:8px; border-radius:50%; background:#5aa9ff; animation:pulse 2s ease-in-out infinite; }
+    .watch.busy .wdot { background:#ffb547; } .watch.busy { color:#ffd58a; }
+    .watch.fresh { color:#b8f5d8; border-color:#1d5a40; } .watch.fresh .wdot { background:#3ddc97; }
+    .watch.bad { color:#ffb3c0; border-color:#6b2232; } .watch.bad .wdot { background:#ff6b81; animation:none; }
+    @keyframes pulse { 50% { opacity:.35; } }
+    @media (max-width: 980px) { .hero { grid-template-columns:1fr; } .controls { flex-wrap:wrap; } }
+  </style>
+</body>
+</html>
