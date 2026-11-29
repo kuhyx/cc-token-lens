@@ -42,7 +42,7 @@ Env: CC_STRIP_PORT (47823), CC_STRIP_UPSTREAM (api.anthropic.com[:port]),
 Logs go to stderr (journald under systemd), or to ~/.claude/cache/cc_strip_proxy/proxy.log
 when there is no stderr (pythonw on Windows).
 """
-import copy, hashlib, http.client, json, os, re, socket, ssl, subprocess, sys, threading, time
+import copy, hashlib, http.client, json, os, re, socket, socketserver, ssl, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("CC_STRIP_PORT", "47823"))
