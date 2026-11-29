@@ -100,7 +100,7 @@ class Guard(unittest.TestCase):
         import cc_guard
         got = cc_guard.heredoc_targets("cd /x && cat > a.py <<'EOF'\ncat > no.py\nEOF\ntee -a b <<E\nE\n"
                                        "python3 - <<'EOF' 2>&1 >/dev/null\nEOF\ncat <<EOF >c.txt\nEOF", "/w")
-        self.assertEqual([str(p) for p in got], ["/x/a.py", "/x/c.txt"])
+        self.assertEqual([p.as_posix() for p in got], ["/x/a.py", "/x/c.txt"])
 
 
 if __name__ == "__main__":
