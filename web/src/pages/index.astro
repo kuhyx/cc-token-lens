@@ -102,7 +102,7 @@
     const fmt = (n) => Math.round(n).toLocaleString("en-US");
     const S = { parts: [], k: 1, calib: null, raw: null, mode: "interactive", prompt: "", data: null,
       cwd: null, setup: null, busy: false, pending: null, lastTotal: null };
-    const clock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    const clock = (t = Date.now()) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
     function watchMsg(txt, cls = "") { $("watchtxt").innerHTML = txt; $("watch").className = "watch " + cls; }
 
     // ---------- data ----------
@@ -111,36 +111,43 @@
       $("folders").innerHTML = r.folders.map((f) => `<option value="${esc(f)}">`).join("");
       $("folder").value = localStorage.getItem("cctl.folder") || r.folders[0] || r.home;
     }
-    async function captureNow(auto) {
+    // useCache: the server answers at once with the last capture if the setup is unchanged
+    async function captureNow(auto, useCache = false) {
       if (S.busy) return;
       S.busy = true; S.pending = null;
       const why = auto && auto.changed ? auto.changed : null;
-      if (why) watchMsg(`Setup changed (${esc(why.join(", ") || "config")}) — re-capturing…`, "busy");
+      let fromCache = false;
+      if (auto?.refresh) watchMsg("Showing the saved capture · refreshing…", "busy");
+      else if (why) watchMsg(`Setup changed (${esc(why.join(", ") || "config")}) — re-capturing…`, "busy");
       else $("loading").hidden = false;
       $("error").hidden = true;
       const before = S.lastTotal;
       try {
         const res = await fetch("/api/simulate", { method: "POST", headers: { "content-type": "application/json", "x-cctl": "1" },
-          body: JSON.stringify({ cwd: $("folder").value, mode: S.mode, prompt: S.prompt }) });
+          body: JSON.stringify({ cwd: $("folder").value, mode: S.mode, prompt: S.prompt, cached: useCache }) });
         S.cwd = $("folder").value;
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || res.statusText);
         S.data = d; S.parts = d.parts; S.k = d.calib.k; S.calib = d.calib; S.raw = d.raw; S.setup = d.setup;
         S.exact = d.exact || null;
+        // a saved capture can be stale (date, git status, hook output) and from disk has no
+        // credentials for typed prompts: show it at once, then refresh in the background
+        fromCache = !!d.cached;
         // prompt typed while capturing: count that one too
         if (S.prompt.trim() && S.exact && S.exact.prompt !== S.prompt) countPrompt();
         localStorage.setItem("cctl.folder", $("folder").value);
-        const y = scrollY; renderAll(true); if (why) scrollTo(0, y);
+        const y = scrollY; renderAll(true); if (why || auto?.refresh) scrollTo(0, y);
         S.lastTotal = current().total;
         if (why) {
           const delta = before == null ? "" : ` · ${S.lastTotal - before >= 0 ? "+" : "−"}${fmt(Math.abs(S.lastTotal - before))} tokens`;
           watchMsg(`Auto-refreshed ${clock()} — ${esc(why.join(", ") || "setup")} changed${delta}`, "fresh");
-        } else watchMsg(`Watching your Claude Code setup · captured ${clock()}`);
+        } else watchMsg(`Watching your Claude Code setup · captured ${clock(d.capturedAt)}`);
       } catch (e) {
         $("error").hidden = false; $("error").textContent = "⚠ " + e.message;
         watchMsg(`Capture failed ${clock()} — will retry on the next setup change`, "bad");
         try { S.setup = (await fetch("/api/setup?cwd=" + encodeURIComponent(S.cwd)).then((r) => r.json())).hash || S.setup; } catch {}
       } finally { $("loading").hidden = true; S.busy = false; }
+      if (fromCache) captureNow({ refresh: true });
     }
 
     // ---------- auto-refresh on setup changes ----------
@@ -384,12 +391,12 @@
       clearTimeout(cdeb); cdeb = setTimeout(countPrompt, 500);
     });
     $("refresh").onclick = () => captureNow();
-    $("folder").addEventListener("change", () => captureNow());
+    $("folder").addEventListener("change", () => captureNow(null, true));
     $("mode").addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
       S.mode = b.dataset.mode;
       for (const x of $("mode").children) x.classList.toggle("on", x === b);
-      captureNow();
+      captureNow(null, true);
     });
     $("expand").onclick = () => document.querySelectorAll(".blk").forEach((d) => (d.open = true));
     $("collapse").onclick = () => document.querySelectorAll(".blk").forEach((d) => (d.open = false));
@@ -397,7 +404,7 @@
     $("copy").onclick = () => navigator.clipboard.writeText($("raw").hidden ? current().parts.map((p) => p.text).join("\n") : $("raw").textContent);
     addEventListener("resize", () => S.parts.length && renderTreemap(current()));
 
-    loadFolders().then(captureNow);
+    loadFolders().then(() => captureNow(null, true));
   </script>
 
   <style is:global>

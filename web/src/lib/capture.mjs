@@ -5,6 +5,7 @@
 // only, so count.mjs can ask the free count_tokens endpoint for the exact size.
 import http from "node:http";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -64,6 +65,32 @@ function hasScript() {
   return (process.env.PATH || "/usr/bin:/bin").split(path.delimiter).some((d) => fs.existsSync(path.join(d, "script")));
 }
 
+/** Claude Code asks whether to trust a folder it hasn't seen accepted. In the home folder
+ *  "Yes" can only last one session, so it asks every time: answer it there. Anywhere else
+ *  trust is the user's call: fail at once instead of waiting for the timeout.
+ *  The listener stays for the probe's whole life, or a full pipe would block `script`. */
+function watchTrustPrompt(child, cwd, finish) {
+  const isHome = path.resolve(cwd) === path.resolve(os.homedir());
+  let seen = "", asked = false;
+  // the TUI moves the cursor instead of printing spaces: compare without escapes and whitespace
+  const screen = () => seen.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\s+/g, "");
+  child.stdout.on("data", (chunk) => {
+    seen = (seen + chunk.toString("utf8")).slice(-8000);
+    if (asked || !screen().includes("Itrustthisfolder")) return;
+    asked = true;
+    if (!isHome) return finish(new Error("Claude Code asks whether to trust this folder. Open Claude Code there once, answer Yes, then re-capture."));
+    // The prompt draws before it reads keys: press Down until "Yes" is selected, then Enter.
+    let tries = 0;
+    const tick = setInterval(() => {
+      const s = screen();
+      if (s.lastIndexOf("❯Yes,Itrustthisfolder") > s.lastIndexOf("❯No,exit")) { clearInterval(tick); child.stdin.write("\r"); }
+      else if (++tries > 20) clearInterval(tick);
+      else child.stdin.write("\x1b[B");
+    }, 250);
+    child.on("exit", () => clearInterval(tick));
+  });
+}
+
 /** Kill the probe and everything it started. */
 function killTree(child) {
   if (!child?.pid) return;
@@ -118,6 +145,10 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
   return new Promise((resolve, reject) => {
     const reqs = [];
     const startedAt = Date.now();
+    // hooks of the probe can start their own `claude -p` sessions against the fake API:
+    // only requests carrying the probe's own session id can be the main one
+    const sid = randomUUID();
+    const ours = (headers) => headers["x-claude-code-session-id"] === sid;
     // main request = the one with tools, or (when every tool is denied) the one carrying the prompt
     const hasPrompt = (b) => Array.isArray(b?.messages) && JSON.stringify(b.messages).includes(prompt);
     let child, done = false, timer;
@@ -126,12 +157,11 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       clearTimeout(timer);
       killTree(child);
       server.close();
-      const msgReqs = reqs.filter((r) => r.path.includes("/v1/messages") && !r.path.includes("count_tokens") && r.body);
+      const msgReqs = reqs.filter((r) => r.path.includes("/v1/messages") && !r.path.includes("count_tokens") && r.body && ours(r.headers));
       const main = msgReqs.find((r) => Array.isArray(r.body.tools) && r.body.tools.length) || msgReqs.find((r) => hasPrompt(r.body));
       if (err && !main) return reject(err);
-      const sid = main?.headers?.["x-claude-code-session-id"];
-      if (mode !== "print" && sid) cleanupProbe(sid, startedAt);
-      resolve({ main: main || null, all: reqs, mode, sessionId: sid || null });
+      if (mode !== "print") cleanupProbe(sid, startedAt); // also after a failure: the id is ours either way
+      resolve({ main: main || null, all: reqs, mode, sessionId: main ? sid : null });
     };
     const server = http.createServer((req, res) => {
       let chunks = [];
@@ -159,7 +189,7 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ id: "msg_dryrun", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 0, output_tokens: 1 } }));
           }
-          const isMain = (Array.isArray(body.tools) && body.tools.length) || hasPrompt(body);
+          const isMain = ours(headers) && ((Array.isArray(body.tools) && body.tools.length) || hasPrompt(body));
           if (isMain) setTimeout(() => finish(), 300);
           return;
         }
@@ -190,14 +220,15 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       // it, so the fake API URL goes there too, or the dry run would spend tokens.
       // extraSettings: e.g. {sandbox: {enabled: true}} to see what a variant setup sends
       const pin = ["--settings", JSON.stringify({ ...extraSettings, env: { ...(extraSettings.env || {}), ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL } })];
-      pin.push(...WRAPPER_FLAGS);
+      pin.push("--session-id", sid, ...WRAPPER_FLAGS);
       const args = mode === "print" ? ["-p", "--no-session-persistence", ...pin, prompt] : [...pin, prompt];
       if (mode === "print") {
         child = spawnBin(bin, args, { cwd, env, detached: !WIN, stdio: ["ignore", "ignore", "pipe"] });
       } else {
         // run the real interactive TUI inside a pseudo-terminal
         const [sh, shArgs] = ptyCommand(bin, args);
-        child = spawn(sh, shArgs, { cwd, env: { ...env, TERM: "xterm-256color", COLUMNS: "120", LINES: "40" }, detached: true, stdio: ["pipe", "ignore", "ignore"] });
+        child = spawn(sh, shArgs, { cwd, env: { ...env, TERM: "xterm-256color", COLUMNS: "120", LINES: "40" }, detached: true, stdio: ["pipe", "pipe", "ignore"] });
+        watchTrustPrompt(child, cwd, finish);
       }
       child.on("exit", () => setTimeout(() => finish(new Error("claude exited before sending a request")), 200));
       child.on("error", (e) => finish(e));

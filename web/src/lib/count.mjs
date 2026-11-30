@@ -35,6 +35,21 @@ export function withPromptBody(body, prompt) {
   return JSON.parse(JSON.stringify(body, (k, v) => (typeof v === "string" && v.includes(PLACEHOLDER) ? v.split(PLACEHOLDER).join(prompt) : v)));
 }
 
+/** The request with and without its deferred tools: their count difference is the flat
+ *  overhead the API adds while any tool is deferred. Blocks that add or remove a deferred
+ *  tool mid-conversation are left out of both: count_tokens rejects a reference to a tool
+ *  the body lacks, and the block's own tokens aren't part of the overhead. */
+export function deferOverheadPair(body) {
+  const deferred = new Set((body.tools || []).filter((t) => t.defer_loading).map((t) => t.name));
+  const changesDeferred = (c) => (c.type === "tool_addition" || c.type === "tool_removal") && deferred.has(c.tool?.name);
+  const messages = (body.messages || []).map((m) =>
+    Array.isArray(m.content) ? { ...m, content: m.content.filter((c) => !changesDeferred(c)) } : m);
+  const withDefer = { ...body, messages };
+  const noDefer = { ...withDefer, tools: (body.tools || []).filter((t) => !t.defer_loading) };
+  if (!noDefer.tools.length) delete noDefer.tools;
+  return { withDefer, noDefer };
+}
+
 /** The body with the prompt's own text block removed (everything sent "before you
  *  type a word"), or null if that would leave an invalid request. */
 export function withoutPromptBody(body) {
