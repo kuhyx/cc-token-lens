@@ -178,7 +178,7 @@ def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
     if pending and pending.get("id") in answered:
         pending = None
 
-    out = [f"# Continue: automatic handoff at the context cap",
+    out = ["# Continue: automatic handoff at the context cap",
            "",
            "Written mechanically by cc_continue_handoff.py (no model summary).",
            f"Previous transcript (grep it for any detail not here): `{transcript}`",

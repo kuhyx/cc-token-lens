@@ -3,9 +3,9 @@
 import os
 import shutil
 import time
-from . import profile, service
+from . import profile, refguard, service
 
-from .common import (BEGIN, CLAUDE_JSON, MANIFEST, MIN_PROMPT, SETTINGS, TRUST, _drop_empty, _get,
+from .common import (BEGIN, CLAUDE_JSON, HOME, MANIFEST, MIN_PROMPT, SETTINGS, TRUST, _drop_empty, _get,
     _load_json, _read, _save_json, _set, load_manifest)
 from .components import _ctl, _fill, _has_hook, _hook_script
 from .shellrc import rc_targets, remove_block
@@ -19,6 +19,20 @@ def uninstall(log=print):
     if not os.path.exists(MANIFEST):
         log("nothing to uninstall (no " + MANIFEST + ")")
         return []
+    # Nothing is changed when a file we'd delete (or swap for its backup) is still named elsewhere.
+    from .install import owned_lines
+    changes = {}
+    for e in m["files"]:
+        p = e["path"]
+        if e["preexisting"] or not os.path.lexists(p):
+            continue
+        if not (e["backup"] and os.path.exists(e["backup"])):
+            changes[p] = "deleted"
+        elif os.path.islink(p):
+            changes[p] = f"replaced by its backup {e['backup']} (now a symlink to {os.readlink(p)})"
+    if changes:
+        unit = service.path_for(m["service"]) if m.get("service") else None
+        refguard.check(changes, HOME, owned_lines(m, (), unit, m["rc"]))
     kept = []
     settings, ind = _load_json(SETTINGS)
     cj, cj_ind = _load_json(CLAUDE_JSON)

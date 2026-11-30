@@ -1,0 +1,27 @@
+# Installed by `cc-token-lens setup install` from claude_setup/files/cc-strip-proxy.service.
+# The setup owns this unit: it refuses to install while cc-strip-proxy.service.d/ holds a
+# drop-in it didn't write. Change this template, not the installed copy.
+[Unit]
+Description=cc_strip_proxy: local TLS proxy that strips Environment/userEmail blocks from Claude Code API requests
+Documentation=https://github.com/kuhyx/cc-token-lens
+# Never give up restarting (no start rate limit) ...
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart="{python}" -I "{proxy}"
+{environment}Restart=always
+# ... but back off: 1 s, 2.3, 5.1, 11.7, 26.5, then every 60 s (systemd >= 254; older ones ignore
+# these two keys and restart every second). The proxy resets the backoff (RESTART_RESET=1)
+# once it has been healthy for a minute.
+RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=60s
+# Not answering its own health ping for 30 s counts as hung: systemd restarts it.
+WatchdogSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

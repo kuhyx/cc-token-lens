@@ -18,14 +18,17 @@ forwarded as-is, so the proxy never blocks a request.
 Both hops are TLS. The local hop uses ~/.claude/cc_strip_proxy/{cert,key}.pem, a
 self-signed CA:FALSE certificate valid only for 127.0.0.1/localhost. Claude Code
 trusts it through ~/.claude/cc_strip_proxy/trust.pem (NODE_EXTRA_CA_CERTS), which
-also holds the successor cert during a renewal; see ~/.claude/scripts/cc_strip_cert.sh.
+also holds the successor cert during a renewal; see ensure_cert() in cc_strip_ctl.py (next to
+this file). Without cc_strip_ctl.py the cert is never created or renewed: the proxy then logs an
+error at startup (journal priority err under systemd) and `cc_strip_ctl.py doctor` reports it.
 
 For cc-token-lens: every request this proxy changed is recorded as one line
 "<response msg_id> env=N email=N tools=N text=N identity=N" in ~/.claude/cache/cc_strip_proxy/stripped.log.
 The lens re-applies strip_messages()/strip_tools() (from cc_strip_rules.py, re-exported here) to those requests,
 so what it shows is what was sent.
 
-Runs as a systemd user service on Linux (Type=notify + watchdog), a launchd agent on
+Runs as a systemd user service on Linux (Type=notify + watchdog; after a minute of answering
+its health ping it sends RESTART_RESET=1, so the unit's restart backoff starts again at 1 s), a launchd agent on
 macOS, a Startup-folder entry on Windows, or on demand: `cc_strip_ctl.py ensure` (the
 `claude` shell wrapper calls it) starts it when it isn't answering. On start it creates /
 renews its cert through cc_strip_ctl.py, and checks again daily (a renewed cert is loaded
@@ -72,12 +75,18 @@ def _sd_notify(msg):
         s.sendall(msg.encode())
 
 
+HEALTHY_RESET_SECS = 60  # answering this long after start counts as a good start
+
+
 def _watchdog():
-    """Ping our own health endpoint over TLS; only tell systemd we're alive if it answers."""
+    """Ping our own health endpoint over TLS; only tell systemd we're alive if it answers.
+    Once it has answered for HEALTHY_RESET_SECS, reset the unit's restart counter (systemd >= 258;
+    older ones ignore it): a crash weeks later then restarts after RestartSec, not the max delay."""
     usec = int(os.environ.get("WATCHDOG_USEC") or 0)
     if not usec:
         return
     ctx = ssl.create_default_context(cafile=os.path.join(CERT_DIR, "cert.pem"))
+    started, reset = time.time(), False
     while True:
         time.sleep(usec / 1e6 / 3)
         try:
@@ -85,6 +94,9 @@ def _watchdog():
             c.request("GET", "/__cc_strip_health")
             if c.getresponse().read() == b"ok":
                 _sd_notify("WATCHDOG=1")
+                if not reset and time.time() - started >= HEALTHY_RESET_SECS:
+                    _sd_notify("RESTART_RESET=1")
+                    reset = True
             c.close()
         except Exception as e:
             _log(f"watchdog ping failed: {e!r}")
@@ -157,9 +169,12 @@ def _reloader(srv, cur):
         os.execv(sys.executable, sys.orig_argv)
 
 
+CTL_PATH = os.path.join(os.path.dirname(SELF), "cc_strip_ctl.py")
+
+
 def _ctl():
     """cc_strip_ctl.py from the same folder (cert handling), or None if it isn't there."""
-    p = os.path.join(os.path.dirname(SELF), "cc_strip_ctl.py")
+    p = CTL_PATH
     if not os.path.isfile(p):
         return None
     import importlib.util
@@ -167,6 +182,21 @@ def _ctl():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _no_ctl_error():
+    """Loud: without cc_strip_ctl the cert is neither created nor renewed, and nothing else says so."""
+    why = "a dangling symlink" if os.path.islink(CTL_PATH) else "missing"
+    try:  # stderr is the journal itself, not a log file a spawner opened (systemd.exec: $JOURNAL_STREAM)
+        st = os.fstat(sys.stderr.fileno())
+        journal = os.environ.get("JOURNAL_STREAM") == f"{st.st_dev}:{st.st_ino}"
+    except (AttributeError, OSError, ValueError):
+        journal = False
+    # "<3>" = priority err for journald (SyslogLevelPrefix), so `journalctl -p err` shows it
+    _log(("<3>" if journal else "")
+         + f"ERROR: {CTL_PATH} is {why}: the TLS cert in {CERT_DIR} will NOT be created or renewed "
+         "(it is only loaded if it already exists). Reinstall: cc-token-lens setup install --only proxy; "
+         "check: cc_strip_ctl.py doctor")
 
 
 def _load_cert(ctx):
@@ -199,6 +229,8 @@ if __name__ == "__main__":
     ctl = _ctl()
     if ctl:
         ctl.ensure_cert(CERT_DIR, log=_log)
+    else:
+        _no_ctl_error()
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     _load_cert(ctx)

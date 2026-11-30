@@ -17,7 +17,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.request
 import webbrowser
@@ -237,8 +236,13 @@ def cmd_setup(a):
             mark = "installed" if s["installed_by_lens"] else "         "
             print(f"  {c:8} {mark}  settings {s['settings_applied']:>6}  {s['detail']}")
         return 0
+    from claude_setup.refguard import Blocked
     if a.action == "uninstall":
-        kept = inst.uninstall()
+        try:
+            kept = inst.uninstall()
+        except Blocked as e:
+            print(e, file=sys.stderr)
+            return 3
         for k in kept:
             print("  kept: " + k)
         print("done. Open a new terminal so the `claude` wrapper is gone.")
@@ -255,7 +259,11 @@ def cmd_setup(a):
         if input("Apply? [y/N] ").strip().lower() not in ("y", "yes"):
             print("nothing changed")
             return 1
-    problems = inst.install(comps, port=port, link=a.link, use_service=not a.no_service)
+    try:
+        problems = inst.install(comps, port=port, link=a.link, use_service=not a.no_service)
+    except Blocked as e:
+        print(e, file=sys.stderr)
+        return 3
     for p in problems:
         print("  PROBLEM: " + p)
     print("done." + (" Open a new terminal to get the `claude` wrapper." if "wrapper" in comps else ""))

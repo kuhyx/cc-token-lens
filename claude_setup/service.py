@@ -47,29 +47,36 @@ def _xml(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+UNIT_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "files", UNIT)
+
+
+def dropin_dir():
+    return unit_path() + ".d"
+
+
+def foreign_dropins(owned):
+    """Drop-ins for our unit that the setup didn't write (systemd reads *.conf there)."""
+    d = dropin_dir()
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return []
+    return [os.path.join(d, n) for n in names if n.endswith(".conf") and os.path.join(d, n) not in owned]
+
+
+def systemd_state():
+    """(enabled, active) of our unit; read-only queries."""
+    q = lambda *a: subprocess.run(["systemctl", "--user", *a, UNIT], capture_output=True, text=True).stdout.strip()
+    return q("is-enabled") == "enabled", q("is-active") == "active"
+
+
 def render(k, python, proxy, port, log):
     env_port = "" if port == 47823 else str(port)
     if k == "systemd":
-        return f"""[Unit]
-StartLimitIntervalSec=0
-Description=cc_strip_proxy: local TLS proxy that strips Environment/userEmail blocks from Claude Code API requests
-Documentation=https://github.com/kuhyx/cc-token-lens
-
-[Service]
-Type=notify
-NotifyAccess=main
-ExecStart="{python}" -I "{proxy}"
-{'Environment=CC_STRIP_PORT=' + env_port if env_port else ''}
-Restart=always
-RestartSec=1
-# Not answering its own health ping for 30 s counts as hung: systemd restarts it.
-WatchdogSec=30
-NoNewPrivileges=yes
-PrivateTmp=yes
-
-[Install]
-WantedBy=default.target
-"""
+        with open(UNIT_TEMPLATE, encoding="utf-8") as f:
+            t = f.read()
+        return (t.replace("{python}", python).replace("{proxy}", proxy)
+                 .replace("{environment}", f"Environment=CC_STRIP_PORT={env_port}\n" if env_port else ""))
     if k == "launchd":
         envxml = (f"  <key>EnvironmentVariables</key>\n  <dict><key>CC_STRIP_PORT</key><string>{env_port}</string></dict>\n"
                   if env_port else "")

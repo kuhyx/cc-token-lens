@@ -161,8 +161,25 @@ def _record_key(m, file, path, prev, new):
     m["keys"].append({"file": file, "path": path, "prev": prev, "set": new})
 
 
+def replaces(dst, src=None, link=False):
+    """How _write_file would replace dst, or None when it only creates it, rewrites it in place
+    or leaves it as it is. A replacement is what breaks a reference: the path stops being the
+    file it was (a file becomes a symlink, a symlink points elsewhere or becomes a copy)."""
+    if not os.path.lexists(dst):
+        return None
+    if os.path.islink(dst):
+        if src and link and os.readlink(dst) == src:
+            return None
+        return f"replaced by {'a symlink to ' + src if src and link else 'a regular file'} (now a symlink to {os.readlink(dst)})"
+    if src and link:
+        return f"replaced by a symlink to {src} (now a regular file)"
+    return None
+
+
 def _write_file(m, dst, content=None, src=None, link=False, mode=None):
     """Write dst (from text `content` or file `src`), backing up a different existing file."""
+    if src and link and os.path.islink(dst) and os.readlink(dst) == src and any(e["path"] == dst for e in m["files"]):
+        return  # already linked by us: nothing to replace
     entry = next((e for e in m["files"] if e["path"] == dst), None)
     if entry is None:
         entry = {"path": dst, "backup": None, "preexisting": False}
