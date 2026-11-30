@@ -11,9 +11,8 @@ On POST /v1/messages it removes, before forwarding:
   * long tool texts (Bash), replaced piece by piece with shorter wording (TOOL_SPECS);
     pieces it doesn't know are sent as they are and listed in pending.json, which a
     UserPromptSubmit hook (~/.claude/hooks/cc_strip_pending.py) puts in front of the model
-Everything else (headers incl. auth, system prompt, tools, other endpoints, the
-streamed response) passes through untouched. If a body can't be parsed it is
-forwarded as-is, so the proxy never blocks a request.
+Everything else (headers incl. auth, system prompt, tools, other endpoints, the streamed
+response) passes through untouched; a body it can't parse is forwarded as-is.
 
 Both hops are TLS. The local hop uses ~/.claude/cc_strip_proxy/{cert,key}.pem, a
 self-signed CA:FALSE certificate valid only for 127.0.0.1/localhost. Claude Code
@@ -22,29 +21,24 @@ also holds the successor cert during a renewal; see ensure_cert() in cc_strip_ct
 this file). Without cc_strip_ctl.py the cert is never created or renewed: the proxy then logs an
 error at startup (journal priority err under systemd) and `cc_strip_ctl.py doctor` reports it.
 
-For cc-token-lens: every request this proxy changed is recorded as one line
-"<response msg_id> env=N email=N tools=N text=N identity=N" in ~/.claude/cache/cc_strip_proxy/stripped.log.
-The lens re-applies strip_messages()/strip_tools() (from cc_strip_rules.py, re-exported here) to those requests,
-so what it shows is what was sent.
+For cc-token-lens: each changed request is a line "<response msg_id> env=N email=N tools=N text=N
+identity=N" in ~/.claude/cache/cc_strip_proxy/stripped.log; the lens re-applies strip_messages()/
+strip_tools() (cc_strip_rules.py, re-exported here) to those requests, so it shows what was sent.
 
-Runs as a systemd user service on Linux (Type=notify + watchdog; after a minute of answering
-its health ping it sends RESTART_RESET=1, so the unit's restart backoff starts again at 1 s), a launchd agent on
-macOS, a Startup-folder entry on Windows, or on demand: `cc_strip_ctl.py ensure` (the
-`claude` shell wrapper calls it) starts it when it isn't answering. On start it creates /
-renews its cert through cc_strip_ctl.py, and checks again daily (a renewed cert is loaded
-without a restart).
+Runs as a systemd user service on Linux (Type=notify + watchdog, fed across reloads; after a
+minute of answering its health ping it sends RESTART_RESET=1: the restart backoff starts again
+at 1 s), a launchd agent on macOS, a Startup-folder entry on Windows, or on demand by
+`cc_strip_ctl.py ensure` (the `claude` wrapper). It creates/renews its cert through
+cc_strip_ctl.py on start and daily (a renewed cert is loaded without a restart).
 Code is split into cc_strip_{conf,rules,specs,server}.py next to this file.
-Reloads itself when any of them changes (no manual restart): the new code must pass a
-self-test in a separate interpreter first (else the old code keeps running and the error
-is logged); then, once no request is in flight, the process re-execs in place and hands
-its listening socket over, so no request is cut off or refused. (Windows can't hand a
-socket over an exec: there the new process is started after the old one closes it.)
-Env: CC_STRIP_PORT (47823), CC_STRIP_UPSTREAM (api.anthropic.com[:port]),
-     CC_STRIP_UPSTREAM_CAFILE (extra CA for the upstream, for tests),
-     CC_STRIP_CERT_DIR (~/.claude/cc_strip_proxy),
-     CC_STRIP_KEEP_EMAIL=1 (don't strip userEmail), CC_STRIP_DUMP=<dir> (save bodies).
-Logs go to stderr (journald under systemd), or to ~/.claude/cache/cc_strip_proxy/proxy.log
-when there is no stderr (pythonw on Windows).
+Reloads itself when any of them changes: the new code must pass a self-test in a separate
+interpreter (else the old code keeps running, error logged); then, once no request is in
+flight, it re-execs in place and hands its listening socket over, so no request is cut off
+(Windows: the new process starts after the old one closes it).
+Env: CC_STRIP_PORT (47823), CC_STRIP_UPSTREAM (api.anthropic.com[:port]), CC_STRIP_UPSTREAM_CAFILE
+(extra upstream CA, tests), CC_STRIP_CERT_DIR (~/.claude/cc_strip_proxy), CC_STRIP_KEEP_EMAIL=1,
+CC_STRIP_DUMP=<dir> (save bodies), CC_STRIP_HEALTHY_RESET_SECS (60, tests).
+Logs: stderr (journald under systemd), else ~/.claude/cache/cc_strip_proxy/proxy.log (pythonw).
 """
 
 import hashlib
@@ -70,25 +64,30 @@ def _sd_notify(msg):
         return
     if addr.startswith("@"):
         addr = "\0" + addr[1:]
-    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
-        s.connect(addr)
-        s.sendall(msg.encode())
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect(addr)
+            s.sendall(msg.encode())
+    except OSError as e:
+        _log(f"sd_notify {msg} failed: {e!r}")
 
 
-HEALTHY_RESET_SECS = 60  # answering this long after start counts as a good start
+HEALTHY_RESET_SECS = float(os.environ.get("CC_STRIP_HEALTHY_RESET_SECS") or 60)  # this long answering = a good start
 
 
 def _watchdog():
     """Ping our own health endpoint over TLS; only tell systemd we're alive if it answers.
     Once it has answered for HEALTHY_RESET_SECS, reset the unit's restart counter (systemd >= 258;
-    older ones ignore it): a crash weeks later then restarts after RestartSec, not the max delay."""
+    older ones ignore it): a crash weeks later then restarts after RestartSec, not the max delay.
+    The first ping is at once: after a reload's drain the next one must not wait a full interval."""
     usec = int(os.environ.get("WATCHDOG_USEC") or 0)
     if not usec:
         return
     ctx = ssl.create_default_context(cafile=os.path.join(CERT_DIR, "cert.pem"))
-    started, reset = time.time(), False
+    started, reset, wait = time.time(), False, min(0.5, usec / 1e6 / 3)
     while True:
-        time.sleep(usec / 1e6 / 3)
+        time.sleep(wait)
+        wait = usec / 1e6 / 3
         try:
             c = http.client.HTTPSConnection("127.0.0.1", PORT, context=ctx, timeout=5)
             c.request("GET", "/__cc_strip_health")
@@ -154,9 +153,11 @@ def _reloader(srv, cur):
         while _inflight[0] and time.time() - t0 < 1800:  # still serving: wait for a gap
             time.sleep(0.2)
         srv.shutdown()  # stop accepting; new connections wait in the listen backlog
+        _sd_notify("WATCHDOG=1")  # health pings can't answer during this (bounded) drain
         t1 = time.time()
         while _inflight[0] and time.time() - t1 < 10:
             time.sleep(0.05)
+        _sd_notify("WATCHDOG=1")  # and for the exec; the new process pings at once
         _log(f"reloading: {os.path.dirname(SELF)}/cc_strip_*.py changed")
         if os.name == "nt":  # no socket hand-over across processes here: close, then start the new one
             srv.server_close()
