@@ -184,9 +184,9 @@ def _ctl():
     return mod
 
 
-def _no_ctl_error():
+def _no_ctl_error(why=None):
     """Loud: without cc_strip_ctl the cert is neither created nor renewed, and nothing else says so."""
-    why = "a dangling symlink" if os.path.islink(CTL_PATH) else "missing"
+    why = why or ("is a dangling symlink" if os.path.islink(CTL_PATH) else "is missing")
     try:  # stderr is the journal itself, not a log file a spawner opened (systemd.exec: $JOURNAL_STREAM)
         st = os.fstat(sys.stderr.fileno())
         journal = os.environ.get("JOURNAL_STREAM") == f"{st.st_dev}:{st.st_ino}"
@@ -194,7 +194,7 @@ def _no_ctl_error():
         journal = False
     # "<3>" = priority err for journald (SyslogLevelPrefix), so `journalctl -p err` shows it
     _log(("<3>" if journal else "")
-         + f"ERROR: {CTL_PATH} is {why}: the TLS cert in {CERT_DIR} will NOT be created or renewed "
+         + f"ERROR: {CTL_PATH} {why}: the TLS cert in {CERT_DIR} will NOT be created or renewed "
          "(it is only loaded if it already exists). Reinstall: cc-token-lens setup install --only proxy; "
          "check: cc_strip_ctl.py doctor")
 
@@ -226,11 +226,12 @@ def _write_pid():
 
 if __name__ == "__main__":
     started_from = _digest()
-    ctl = _ctl()
-    if ctl:
-        ctl.ensure_cert(CERT_DIR, log=_log)
-    else:
-        _no_ctl_error()
+    ctl = None
+    try:  # a failure must not crash the start (that only loops restarts): serve the cert on disk
+        ctl = _ctl()
+        ctl.ensure_cert(CERT_DIR, log=_log) if ctl else _no_ctl_error()
+    except Exception as e:  # a ctl that loaded stays: the daily renewer retries (and logs)
+        _no_ctl_error(f"failed: {e!r}")
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     _load_cert(ctx)

@@ -1,4 +1,5 @@
 """Shared test helpers: an isolated HOME and a free port."""
+import hashlib
 import os
 import shutil
 import socket
@@ -39,20 +40,25 @@ def write(path, text, mode=None):
         os.chmod(path, mode)
 
 
-def fake_bin(env, systemctl_cat=None):
-    """A dir with fake `systemctl` and `crontab` first on PATH. systemctl logs each call."""
+def fake_bin(env, systemctl_cat=None, running=False):
+    """A dir with fake `systemctl` and `crontab` first on PATH. systemctl logs each call;
+    systemctl_cat: what `cat` prints (str: for our unit; dict: {unit: text});
+    running: units report enabled, active and loaded (else disabled, inactive)."""
     d = tempfile.mkdtemp(prefix="cctl-bin-")
     log = os.path.join(d, "systemctl.log")
-    cat = os.path.join(d, "unit.txt")
-    if systemctl_cat is not None:
-        write(cat, systemctl_cat)
+    if isinstance(systemctl_cat, str):
+        systemctl_cat = {"cc-strip-proxy.service": systemctl_cat}
+    for unit, text in (systemctl_cat or {}).items():
+        write(os.path.join(d, "cat", unit), text)
     write(os.path.join(d, "systemctl"), f"""#!/bin/sh
 echo "$*" >> '{log}'
 case "$*" in
   *show-environment*) exit 0 ;;
-  *is-enabled*) echo disabled; exit 1 ;;
-  *is-active*) echo inactive; exit 3 ;;
-  *" cat "*) [ -f '{cat}' ] && cat '{cat}' && exit 0; echo "No files found" >&2; exit 1 ;;
+  *is-enabled*) {'echo enabled; exit 0' if running else 'echo disabled; exit 1'} ;;
+  *is-active*) {'echo active; exit 0' if running else 'echo inactive; exit 3'} ;;
+  *NeedDaemonReload*) echo no; exit 0 ;;
+  *" cat "*) for u; do :; done; [ -f '{d}/cat/'"$u" ] && cat '{d}/cat/'"$u" && exit 0
+            echo "No files found for $u." >&2; exit 1 ;;
 esac
 exit 0
 """, 0o755)
@@ -60,3 +66,30 @@ exit 0
     env = dict(env, PATH=d + os.pathsep + env.get("PATH", ""))
     assert shutil.which("systemctl", path=env["PATH"]) == os.path.join(d, "systemctl")
     return d, log, env
+
+
+def snapshot(root, skip=()):
+    """Every path under root (minus dirs named in skip): kind, link target or content hash, mode,
+    mtime (so rewriting identical bytes, or re-creating a link, counts as a change)."""
+    out = {}
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if os.path.join(d, x) not in skip]
+        for n in dirs + files:
+            p = os.path.join(d, n)
+            t = os.lstat(p).st_mtime_ns
+            if os.path.islink(p):
+                out[p] = ("link", os.readlink(p), t)
+            elif os.path.isfile(p):
+                with open(p, "rb") as f:
+                    out[p] = ("file", hashlib.sha256(f.read()).hexdigest(), os.stat(p).st_mode, t)
+            else:
+                out[p] = ("dir", t)
+    return out
+
+
+def calls(log):
+    try:
+        with open(log) as f:
+            return f.read().splitlines()
+    except OSError:
+        return []

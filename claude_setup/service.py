@@ -65,9 +65,10 @@ def foreign_dropins(owned):
 
 
 def systemd_state():
-    """(enabled, active) of our unit; read-only queries."""
+    """(enabled, active, unit file changed since systemd loaded it) of our unit; read-only queries."""
     q = lambda *a: subprocess.run(["systemctl", "--user", *a, UNIT], capture_output=True, text=True).stdout.strip()
-    return q("is-enabled") == "enabled", q("is-active") == "active"
+    return (q("is-enabled") == "enabled", q("is-active") == "active",
+            q("show", "-p", "NeedDaemonReload", "--value") == "yes")
 
 
 def render(k, python, proxy, port, log):
@@ -123,14 +124,6 @@ def activate(k):
     if k == "startup":
         return True, "starts at next logon"
     return False, "no service manager"
-
-
-def restart(k):
-    if k == "systemd":
-        return _run("systemctl", "--user", "restart", UNIT)
-    if k == "launchd":
-        return _run("launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{LABEL}")
-    return False, ""
 
 
 def deactivate(k):

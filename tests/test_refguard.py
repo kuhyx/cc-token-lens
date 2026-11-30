@@ -5,43 +5,18 @@ Every test runs in a throw-away HOME. Tests that let install reach systemd put a
 `systemctl` first on PATH (it only records its arguments), so the real user manager is never
 asked to reload, enable, start or restart anything.
 """
-import hashlib
 import os
 import shutil
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
-from helpers import FILES, ROOT, fake_bin, fake_home, free_port, run, write  # noqa: E402
+from helpers import FILES, ROOT, calls, fake_bin, fake_home, free_port, run, snapshot, write  # noqa: E402
 
 LENS = os.path.join(ROOT, "cc-token-lens")
 CTL = os.path.join(FILES, "cc_strip_ctl.py")
 POSIX = os.name != "nt"
 LINUX = sys.platform.startswith("linux")
-
-
-def snapshot(root):
-    """Every path under root: kind, link target or content hash, mode."""
-    out = {}
-    for d, dirs, files in os.walk(root):
-        for n in dirs + files:
-            p = os.path.join(d, n)
-            if os.path.islink(p):
-                out[p] = ("link", os.readlink(p))
-            elif os.path.isfile(p):
-                with open(p, "rb") as f:
-                    out[p] = ("file", hashlib.sha256(f.read()).hexdigest(), os.stat(p).st_mode)
-            else:
-                out[p] = ("dir",)
-    return out
-
-
-def calls(log):
-    try:
-        with open(log) as f:
-            return f.read().splitlines()
-    except OSError:
-        return []
 
 
 @unittest.skipUnless(POSIX, "fake systemctl/crontab are sh scripts")
@@ -119,7 +94,7 @@ class InstallGuard(unittest.TestCase):
                     "systemctl --user restart cc-strip-proxy.service"):
             self.assertIn(cmd, r.stdout)
         verbs = {c.split()[1] for c in calls(self.log)}
-        self.assertEqual(verbs - {"show-environment", "is-enabled", "is-active"}, set(), calls(self.log))
+        self.assertEqual(verbs - {"show-environment", "is-enabled", "is-active", "show"}, set(), calls(self.log))
         self.assertEqual(r.returncode, 1)  # nothing answers until the user runs those commands
         self.assertIn("run the systemctl commands above", r.stdout)
 

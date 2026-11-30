@@ -46,6 +46,7 @@ PROXY_MODULES = ("cc_strip_conf.py", "cc_strip_rules.py", "cc_strip_specs.py", "
 
 
 CTL = os.path.join(SCRIPTS, "cc_strip_ctl.py")
+CTL_MODULES = ("cc_strip_tls.py", "cc_strip_doctor.py")  # beside CTL, which loads them on first use
 
 
 HOOK = os.path.join(CLAUDE, "hooks", "cc_strip_pending.py")
@@ -176,11 +177,24 @@ def replaces(dst, src=None, link=False):
     return None
 
 
+def _is_current(dst, content=None, src=None, link=False, mode=None):
+    """dst already is what _write_file would make it (same link target, or same bytes and mode)."""
+    if src and link and os.path.islink(dst):
+        return os.readlink(dst) == src
+    if os.path.islink(dst) or not os.path.isfile(dst):
+        return False
+    if mode and os.name != "nt" and (os.stat(dst).st_mode & 0o777) != mode:
+        return False
+    if src:
+        return not link and filecmp.cmp(src, dst, shallow=False)
+    return _read(dst) == content
+
+
 def _write_file(m, dst, content=None, src=None, link=False, mode=None):
     """Write dst (from text `content` or file `src`), backing up a different existing file."""
-    if src and link and os.path.islink(dst) and os.readlink(dst) == src and any(e["path"] == dst for e in m["files"]):
-        return  # already linked by us: nothing to replace
     entry = next((e for e in m["files"] if e["path"] == dst), None)
+    if entry is not None and _is_current(dst, content, src, link, mode):
+        return  # ours and already as wanted: a repeated install writes nothing
     if entry is None:
         entry = {"path": dst, "backup": None, "preexisting": False}
         if os.path.lexists(dst):
