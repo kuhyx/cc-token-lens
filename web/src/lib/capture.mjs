@@ -5,6 +5,7 @@
 // only, so count.mjs can ask the free count_tokens endpoint for the exact size.
 import http from "node:http";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -118,6 +119,10 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
   return new Promise((resolve, reject) => {
     const reqs = [];
     const startedAt = Date.now();
+    // hooks of the probe can start their own `claude -p` sessions against the fake API:
+    // only requests carrying the probe's own session id can be the main one
+    const sid = randomUUID();
+    const ours = (headers) => headers["x-claude-code-session-id"] === sid;
     // main request = the one with tools, or (when every tool is denied) the one carrying the prompt
     const hasPrompt = (b) => Array.isArray(b?.messages) && JSON.stringify(b.messages).includes(prompt);
     let child, done = false, timer;
@@ -126,12 +131,11 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       clearTimeout(timer);
       killTree(child);
       server.close();
-      const msgReqs = reqs.filter((r) => r.path.includes("/v1/messages") && !r.path.includes("count_tokens") && r.body);
+      const msgReqs = reqs.filter((r) => r.path.includes("/v1/messages") && !r.path.includes("count_tokens") && r.body && ours(r.headers));
       const main = msgReqs.find((r) => Array.isArray(r.body.tools) && r.body.tools.length) || msgReqs.find((r) => hasPrompt(r.body));
       if (err && !main) return reject(err);
-      const sid = main?.headers?.["x-claude-code-session-id"];
-      if (mode !== "print" && sid) cleanupProbe(sid, startedAt);
-      resolve({ main: main || null, all: reqs, mode, sessionId: sid || null });
+      if (mode !== "print" && main) cleanupProbe(sid, startedAt);
+      resolve({ main: main || null, all: reqs, mode, sessionId: main ? sid : null });
     };
     const server = http.createServer((req, res) => {
       let chunks = [];
@@ -159,7 +163,7 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ id: "msg_dryrun", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 0, output_tokens: 1 } }));
           }
-          const isMain = (Array.isArray(body.tools) && body.tools.length) || hasPrompt(body);
+          const isMain = ours(headers) && ((Array.isArray(body.tools) && body.tools.length) || hasPrompt(body));
           if (isMain) setTimeout(() => finish(), 300);
           return;
         }
@@ -190,7 +194,7 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       // it, so the fake API URL goes there too, or the dry run would spend tokens.
       // extraSettings: e.g. {sandbox: {enabled: true}} to see what a variant setup sends
       const pin = ["--settings", JSON.stringify({ ...extraSettings, env: { ...(extraSettings.env || {}), ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL } })];
-      pin.push(...WRAPPER_FLAGS);
+      pin.push("--session-id", sid, ...WRAPPER_FLAGS);
       const args = mode === "print" ? ["-p", "--no-session-persistence", ...pin, prompt] : [...pin, prompt];
       if (mode === "print") {
         child = spawnBin(bin, args, { cwd, env, detached: !WIN, stdio: ["ignore", "ignore", "pipe"] });
