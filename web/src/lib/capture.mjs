@@ -65,6 +65,32 @@ function hasScript() {
   return (process.env.PATH || "/usr/bin:/bin").split(path.delimiter).some((d) => fs.existsSync(path.join(d, "script")));
 }
 
+/** Claude Code asks whether to trust a folder it hasn't seen accepted. In the home folder
+ *  "Yes" can only last one session, so it asks every time: answer it there. Anywhere else
+ *  trust is the user's call: fail at once instead of waiting for the timeout.
+ *  The listener stays for the probe's whole life, or a full pipe would block `script`. */
+function watchTrustPrompt(child, cwd, finish) {
+  const isHome = path.resolve(cwd) === path.resolve(os.homedir());
+  let seen = "", asked = false;
+  // the TUI moves the cursor instead of printing spaces: compare without escapes and whitespace
+  const screen = () => seen.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\s+/g, "");
+  child.stdout.on("data", (chunk) => {
+    seen = (seen + chunk.toString("utf8")).slice(-8000);
+    if (asked || !screen().includes("Itrustthisfolder")) return;
+    asked = true;
+    if (!isHome) return finish(new Error("Claude Code asks whether to trust this folder. Open Claude Code there once, answer Yes, then re-capture."));
+    // The prompt draws before it reads keys: press Down until "Yes" is selected, then Enter.
+    let tries = 0;
+    const tick = setInterval(() => {
+      const s = screen();
+      if (s.lastIndexOf("❯Yes,Itrustthisfolder") > s.lastIndexOf("❯No,exit")) { clearInterval(tick); child.stdin.write("\r"); }
+      else if (++tries > 20) clearInterval(tick);
+      else child.stdin.write("\x1b[B");
+    }, 250);
+    child.on("exit", () => clearInterval(tick));
+  });
+}
+
 /** Kill the probe and everything it started. */
 function killTree(child) {
   if (!child?.pid) return;
@@ -134,7 +160,7 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       const msgReqs = reqs.filter((r) => r.path.includes("/v1/messages") && !r.path.includes("count_tokens") && r.body && ours(r.headers));
       const main = msgReqs.find((r) => Array.isArray(r.body.tools) && r.body.tools.length) || msgReqs.find((r) => hasPrompt(r.body));
       if (err && !main) return reject(err);
-      if (mode !== "print" && main) cleanupProbe(sid, startedAt);
+      if (mode !== "print") cleanupProbe(sid, startedAt); // also after a failure: the id is ours either way
       resolve({ main: main || null, all: reqs, mode, sessionId: main ? sid : null });
     };
     const server = http.createServer((req, res) => {
@@ -201,7 +227,8 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       } else {
         // run the real interactive TUI inside a pseudo-terminal
         const [sh, shArgs] = ptyCommand(bin, args);
-        child = spawn(sh, shArgs, { cwd, env: { ...env, TERM: "xterm-256color", COLUMNS: "120", LINES: "40" }, detached: true, stdio: ["pipe", "ignore", "ignore"] });
+        child = spawn(sh, shArgs, { cwd, env: { ...env, TERM: "xterm-256color", COLUMNS: "120", LINES: "40" }, detached: true, stdio: ["pipe", "pipe", "ignore"] });
+        watchTrustPrompt(child, cwd, finish);
       }
       child.on("exit", () => setTimeout(() => finish(new Error("claude exited before sending a request")), 200));
       child.on("error", (e) => finish(e));

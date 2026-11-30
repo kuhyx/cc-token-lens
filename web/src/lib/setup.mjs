@@ -1,7 +1,9 @@
 // Fingerprint of everything that shapes what Claude Code sends at session start
 // for a given folder: settings, CLAUDE.md/AGENTS.md files, rules, skills, agents,
 // commands, output styles, MCP config, plugins, managed policy and the Claude
-// Code version. Only stats files (mtime + size), so polling it is cheap.
+// Code version. Single files are hashed by content (Claude Code rewrites some, e.g.
+// remote-settings.json, on every start without changing them); directory trees are
+// only stat'ed (mtime + size), so polling stays cheap.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,7 +15,7 @@ const MAX_ENTRIES = 4000;
 const SKIP_DIRS = new Set(["node_modules", ".git", "__pycache__", ".venv", "venv"]);
 
 function sig(p) {
-  try { const st = fs.statSync(p); return st.isDirectory() ? "dir" : `${st.size}:${Math.round(st.mtimeMs)}`; }
+  try { return crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex").slice(0, 16); }
   catch { return "-"; }
 }
 
@@ -61,7 +63,7 @@ export function setupEntries(cwd) {
   const file = (p) => m.set(p, sig(p));
   // user level
   for (const f of ["settings.json", "settings.local.json", "CLAUDE.md", "AGENTS.md", "remote-settings.json",
-    "plugins/installed_plugins.json", "plugins/known_marketplaces.json", "plugins/blocklist.json"]) file(path.join(CL, f));
+    "plugins/installed_plugins.json", "plugins/blocklist.json"]) file(path.join(CL, f));
   for (const d of ["rules", "skills", "agents", "commands", "output-styles"]) walk(path.join(CL, d), m);
   // managed policy
   walk("/etc/claude-code", m);
