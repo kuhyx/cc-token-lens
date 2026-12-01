@@ -121,7 +121,9 @@ def _save_json(path, data, indent=2):
         json.dump(data, f, indent=indent, ensure_ascii=False)
         f.write("\n")
     if os.path.exists(path):  # keep the file's mode (Claude Code keeps .config.json read-only)
-        os.chmod(tmp, os.stat(path).st_mode & 0o777)
+        mode = os.stat(path).st_mode & 0o777
+        os.chmod(tmp, mode)
+        os.chmod(path, mode | 0o200)  # Windows can't replace a read-only file
     os.replace(tmp, path)
 
 
