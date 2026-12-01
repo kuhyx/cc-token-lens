@@ -125,6 +125,21 @@ class Continue(unittest.TestCase):
         time.sleep(1)
         self.assertFalse(os.path.exists(self.out))
 
+    def test_headless_run_gets_handoff_in_its_dir_and_no_launch(self):
+        transcript(self.tr, "do the thing", 160_000)
+        state = os.path.join(self.home, "ticket")
+        self.env.update(CC_CONTINUE="0", CC_CONTINUE_HANDOFF_DIR=state)
+        r = self.gate("PreToolUse")
+        out = json.loads(r.stdout)
+        self.assertFalse(out["continue"])
+        handoff = os.path.join(state, "auto-sess-1.md")
+        self.assertIn(handoff, out["stopReason"])
+        with open(handoff, encoding="utf-8") as f:
+            self.assertIn("do the thing", f.read())
+        time.sleep(1)
+        self.assertFalse(os.path.exists(self.out))
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", "handoff", "auto-sess-1.md")))
+
     def test_chained_handoff_carries_the_original_ask(self):
         transcript(self.tr, "the original ask", 160_000)
         r = run([HANDOFF, self.tr, self.work], self.env)
