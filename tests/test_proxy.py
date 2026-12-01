@@ -54,6 +54,19 @@ class Strip(unittest.TestCase):
         out, _st = self.p.strip_tools(tools)
         self.assertEqual([t["name"] for t in out], ["Custom"])
 
+    def test_print_mode_agent_sent_as_interactive(self):
+        r = load("cc_strip_rules")
+        fork_p = "A fork keeps its tool output out of your context. If you are the fork, execute directly — don't re-delegate."
+        fork_i = r.TOOL_TEXT_SUBS["Agent"][0][1]
+        schema = {"type": "object", "properties": {"prompt": {"type": "string"}, "run_in_background": {"type": "boolean"}}}
+        p = {"name": "Agent", "description": f"x\n{fork_p}\n- a{r.TOOL_TEXT_SUBS['Agent'][1][0]}", "input_schema": schema}
+        out, _st = self.p.strip_tools([p])
+        self.assertEqual(out[0]["description"], f"x\n{fork_i}\n- a")
+        self.assertEqual(list(out[0]["input_schema"]["properties"]), ["prompt"])
+        self.assertIn("run_in_background", schema["properties"], "input must not be modified")
+        same, _st = self.p.strip_tools([dict(p, description=f"x\n{fork_i}\n- a")])
+        self.assertEqual(same[0]["description"], f"x\n{fork_i}\n- a", "interactive text kept as it is")
+
 
 class EndToEnd(unittest.TestCase):
     """Claude Code -> proxy (TLS, our cert) -> fake api.anthropic.com (TLS, its own cert)."""

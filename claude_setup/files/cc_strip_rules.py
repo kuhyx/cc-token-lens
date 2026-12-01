@@ -81,12 +81,19 @@ def strip_messages(messages, keep_email=KEEP_EMAIL):
 DROP_TOOLS = frozenset({"EndConversation"})
 
 
-# Claude Code words Bash and Monitor differently in `claude -p` and interactive mode.
-# Rewrite both to the same, shorter wording: Bash as in interactive mode, Monitor as in
+# Claude Code words Bash, Agent and Monitor differently in `claude -p` and interactive mode.
+# Rewrite both to the same, shorter wording: Bash and Agent as in interactive mode, Monitor as in
 # -p mode (interactive adds a PushNotification paragraph; that tool is denied anyway,
 # and states a 30 min cap instead of 10).
 # (Bash is handled by TOOL_SPECS below, which also makes both modes identical.)
 TOOL_TEXT_SUBS = {
+    # Agent: -p words the fork/background note apart and adds a run_in_background parameter
+    # (DROP_PARAMS); send the shorter interactive wording, where subagents always run in the background.
+    "Agent": [
+        ("A fork keeps its tool output out of your context. If you are the fork, execute directly — don't re-delegate.",
+         "A fork runs in the background and keeps its tool output out of your context. If you are the fork, execute directly — don't re-delegate. Subagents run in the background; you'll be notified when one completes. Never fabricate or predict a pending agent's results — the notification is never something you write yourself; if the user asks before it arrives, say it's still running."),
+        ("\n- Subagents run in the background by default; you'll be notified when one completes. Pass `run_in_background: false` only when your very next action depends on the result and nothing else could usefully happen while it runs — otherwise background it so the user can interject. Never fabricate or predict a pending agent's results — the notification is never something you write yourself; if the user asks before it arrives, say it's still running.", ""),
+    ],
     "Monitor": [
         ("\n\nWhen an event lands that the user would want to act on now — an error appeared, "
          "the status they were waiting on flipped — send a PushNotification. Not every event "
@@ -98,6 +105,10 @@ TOOL_TEXT_SUBS = {
          "Deadlines above 600000ms are capped to 600000ms."),
     ],
 }
+
+
+# Tool parameters removed from the schema (the tool still works with its default).
+DROP_PARAMS = {"Agent": ("run_in_background",)}
 
 
 # Identity line (system block 0): `claude -p` sends the Agent SDK one. Send the
@@ -223,6 +234,11 @@ def strip_tools(tools, unmatched=None):
             hits = [0]
             t = _sub_strings(t, subs, hits)
             stats["text"] += hits[0]
+        props = (t.get("input_schema") or {}).get("properties") or {}
+        drop = [p for p in DROP_PARAMS.get(name, ()) if p in props]
+        if drop:
+            t = {**t, "input_schema": {**t["input_schema"], "properties": {k: v for k, v in props.items() if k not in drop}}}
+            stats["text"] += len(drop)
         spec = TOOL_SPECS.get(name)
         if spec:
             before = len(unmatched)

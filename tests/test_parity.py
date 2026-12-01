@@ -1,6 +1,5 @@
-"""With the lean setup, an interactive session sends no more than `claude -p` once cc_strip_proxy
-has rewritten it (same tools, system and messages; only Claude Code's own Agent wording
-differs, and -p's is the longer one): every later cut then lowers both modes.
+"""With the lean setup, an interactive session and `claude -p` send the same request once
+cc_strip_proxy has rewritten it: every later cut then lowers both modes.
 
 Opt-in (CCTL_PARITY=1): runs the real Claude Code twice against capture.mjs's fake API
 (no tokens spent), in a copy of your Claude Code config with the setup's profile applied."""
@@ -82,9 +81,7 @@ class InteractiveMatchesPrint(unittest.TestCase):
         i, p = got["interactive"], got["print"]
         ti, tp = {t["name"] for t in i["tools"]}, {t["name"] for t in p["tools"]}
         self.assertEqual(ti, tp, f"tools only interactive: {sorted(ti - tp)}; only -p: {sorted(tp - ti)}")
-        # Claude Code words the Agent tool per mode (-p's is longer); every other tool must match.
-        self.assertEqual([t for t in i["tools"] if t["name"] != "Agent"], [t for t in p["tools"] if t["name"] != "Agent"])
-        self.assertLessEqual(len(json.dumps(i["tools"])), len(json.dumps(p["tools"])), "interactive tools bigger than -p")
+        self.assertEqual(json.dumps(i["tools"], indent=1), json.dumps(p["tools"], indent=1), "tools")
         self.assertEqual(i["system"], p["system"])
         # Hook output can carry counters that tick between the two runs.
         digits = lambda m: re.sub(r"\d+", "0", json.dumps(m, indent=1))  # noqa: E731
