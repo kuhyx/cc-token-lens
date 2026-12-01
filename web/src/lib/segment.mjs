@@ -9,6 +9,8 @@ export const CATS = {
   tools:    { name: "Tool definitions",       color: "#ffb547" },
   system:   { name: "System prompt",          color: "#5aa9ff" },
   context:  { name: "Environment & context",  color: "#3ddc97" },
+  hooks:    { name: "SessionStart hooks",     color: "#c9a26b" },
+  agents:   { name: "Agent types list",       color: "#8fd14f" },
   skills:   { name: "Skills list",            color: "#ff8bd1" },
   mcp:      { name: "MCP instructions",       color: "#38d6e8" },
   deferred: { name: "Deferred-tools list",    color: "#ff9259" },
@@ -53,6 +55,20 @@ function splitHeadings(txt) {
     out.push([h[1].slice(0, 60), txt.slice(h.index, end)]);
   });
   return out;
+}
+const SECTIONS = [
+  [/^SessionStart/, "hooks"], [/^# Environment\n/, "context"], [/^The following deferred tools/, "deferred"],
+  [/^Available agent types/, "agents"], [/^# MCP Server Instructions/, "mcp"],
+  [/^The following skills are available/, "skills"], [/^While auto mode/, "reminders"],
+];
+const sectionCat = (t) => SECTIONS.find(([re]) => re.test(t.replace(/^\n+/, "")))?.[1];
+/** splitHeadings, but also starting a part at each SECTIONS line that isn't a "# " heading. */
+function splitParagraphs(txt) {
+  const starts = /^(?:# .+|SessionStart.*|The following deferred tools.*|Available agent types.*|The following skills are available.*|While auto mode.*)$/gm;
+  const idx = [...txt.matchAll(starts)].map((m) => m.index);
+  if (!idx.length || idx[0] > 0) idx.unshift(0);
+  return idx.map((a, i) => { const part = txt.slice(a, idx[i + 1] ?? txt.length); return [firstLine(part), part]; })
+    .filter(([, part]) => part.trim());
 }
 const firstLine = (t) => (t.trim().split("\n")[0] || "(text)").replace(/^#+\s*/, "").slice(0, 60);
 
@@ -165,7 +181,13 @@ export function segmentRequest(body, { stripSystem = false } = {}) {
       const where = `messages[${mi}] ${m.role}`;
       if (c.type !== "text") return push({ cat: "reminders", label: c.type, text: JSON.stringify(c, null, 1) }, where);
       if (m.role === "system") {
-        for (const [title, part] of splitHeadings(c.text)) push({ cat: "context", label: title, text: part }, where);
+        // One message holds hook output, Environment, deferred tools, agents, MCP and skills:
+        // a section keeps the category of the last line that opened one (## MCP subheads etc.).
+        let cat = "context";
+        for (const [title, part] of splitParagraphs(c.text)) {
+          cat = sectionCat(part) || cat;
+          push({ cat, label: title, text: part }, where);
+        }
       } else userText(c.text).forEach((p) => push(p, where));
     });
   });
