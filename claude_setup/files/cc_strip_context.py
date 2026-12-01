@@ -30,7 +30,11 @@ def strip_context(text):
 
 
 def strip_context_message(m, stats):
-    """m with strip_context() applied to its text blocks if it is a system-role message; counts into stats."""
+    """m with strip_context() applied to its text blocks if it is a system-role message; counts into stats.
+
+    A block the cut leaves empty is dropped (an empty text block is a 400, "cache_control cannot be set for
+    empty text blocks" when it has one), its cache_control moved to the block before; None when none is left.
+    """
     c = m.get("content")
     if m.get("role") != "system" or not isinstance(c, (str, list)):
         return m
@@ -40,8 +44,14 @@ def strip_context_message(m, stats):
             t, n_env, n_hooks = strip_context(b.get("text", ""))
             stats["env"] += n_env
             stats["hooks"] += n_hooks
+            if (n_env or n_hooks) and not t.strip():
+                if "cache_control" in b and nc and isinstance(nc[-1], dict) and "cache_control" not in nc[-1]:
+                    nc[-1] = {**nc[-1], "cache_control": b["cache_control"]}
+                continue
             b = {**b, "text": t}
         nc.append(b)
+    if not nc:
+        return None
     return {**m, "content": nc[0]["text"] if isinstance(c, str) else nc}
 
 

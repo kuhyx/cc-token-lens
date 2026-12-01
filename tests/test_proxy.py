@@ -58,6 +58,20 @@ class Strip(unittest.TestCase):
         out, st = self.p.strip_system(system)
         self.assertEqual((out[0]["text"], st["sysenv"]), ("A.\n\nThe reasoning effort", 1))
 
+    def test_block_the_cut_empties_is_dropped_never_sent_empty(self):
+        # 2026-12-01: a system message that was only the auto-mode note went out as "" with
+        # cache_control: "400 cache_control cannot be set for empty text blocks" on every turn.
+        cc = {"type": "ephemeral"}
+        note = {"type": "text", "text": "While auto mode is active:\n\nUse cat.\n", "cache_control": cc}
+        kept = {"type": "text", "text": "The following deferred tools are now available\n"}
+        user = {"role": "user", "content": [{"type": "text", "text": "hi"}]}
+        out, _ = self.p.strip_messages([user, {"role": "system", "content": [kept, note]}])
+        self.assertEqual(out[1]["content"], [{**kept, "cache_control": cc}], "its cache_control moves back one block")
+        out, _ = self.p.strip_messages([user, {"role": "system", "content": [note]}])
+        self.assertEqual(out, [user], "a message the cut empties is dropped")
+        out, _ = self.p.strip_messages([user, {"role": "system", "content": "While auto mode is active:\nx\n"}])
+        self.assertEqual(out, [user])
+
     def test_email_removed(self):
         msgs = [{"role": "user", "content": [{"type": "text", "text": EMAIL_TEXT}, {"type": "text", "text": "hi"}]}]
         out, st = self.p.strip_messages(msgs)

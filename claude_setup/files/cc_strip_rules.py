@@ -44,8 +44,8 @@ def strip_messages(messages, keep_email=KEEP_EMAIL):
         if _is_env(m):
             stats["env"] += 1
             continue
-        c = m.get("content")
-        m = strip_context_message(m, stats)
+        if (m := strip_context_message(m, stats)) is None:  # the cut emptied it: an empty text block is a 400
+            continue
         c = m.get("content")
         if not keep_email and isinstance(c, list):
             nc = []
