@@ -24,6 +24,9 @@ if "tools" in body and hasattr(m, "strip_tools"):
 if "system" in body and hasattr(m, "strip_system"):
     body["system"], sstats = m.strip_system(body["system"])
     stats.update(sstats)
+if "tools" in body and hasattr(m, "defer_tools"):
+    body["tools"], body["messages"], dstats = m.defer_tools(body["tools"], body.get("messages", []), stats.get("wrapper"))
+    stats.update(dstats)
 json.dump({"body": body, "stats": stats}, sys.stdout, ensure_ascii=False)
 `;
 

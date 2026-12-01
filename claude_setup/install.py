@@ -52,7 +52,7 @@ def describe(comps, port):
             lines.append(f"      files: {PROXY} (+ {', '.join(PROXY_MODULES)} beside it), {CTL} (+ {', '.join(CTL_MODULES)}), {HOOK}, TLS cert in {os.path.dirname(TRUST)}")
             lines.append(f"      autostart: {service.path_for(k) if k else 'none (started on demand by the wrapper)'}")
         if c == "wrapper":
-            lines.append(f"      file: {MIN_PROMPT} (empty system prompt)")
+            lines.append(f"      file: {MIN_PROMPT} (system prompt: only the marker cc_strip_proxy takes out)")
             lines.append(f"      file: {WRAPPER_FLAGS} ({' '.join(_fill(f, port) for f in spec['flags'])})")
             for p, _k in rc_targets():
                 lines.append(f"      shell function `claude` in {p}")
@@ -213,6 +213,10 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
             set_key("claude_json", [k], v)
         if "deny" in spec:
             deny = settings.setdefault("permissions", {}).setdefault("deny", [])
+            for t in [t for t in m["deny_added"] if t not in spec["deny"]]:  # dropped from the list since
+                m["deny_added"].remove(t)
+                if t in deny:
+                    deny.remove(t)
             for t in spec["deny"]:
                 if t not in deny:
                     deny.append(t)

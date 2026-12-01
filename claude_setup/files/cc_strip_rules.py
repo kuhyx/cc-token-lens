@@ -5,6 +5,7 @@ import re
 
 from cc_strip_conf import KEEP_EMAIL
 from cc_strip_context import strip_context_message, strip_system_env
+from cc_strip_defer import defer_tools, split_mark  # noqa: F401 (defer_tools: for the server and the lens)
 from cc_strip_specs import DROP, KEEP, TOOL_SPECS
 
 
@@ -120,16 +121,31 @@ IDENTITY_SUBS = {
 
 
 def strip_system(system):
-    """Return (new_system, stats). Does not modify the input."""
-    stats = {"identity": 0}
+    """Return (new_system, stats). Does not modify the input. stats["wrapper"]: the `claude` wrapper's
+    marker block (its --system-prompt-file) was there, and is taken out (see cc_strip_defer)."""
+    stats = {"identity": 0, "wrapper": 0}
     system, stats["sysenv"] = strip_system_env(system)
     if isinstance(system, str):
+        system, mark = split_mark(system)
+        stats["wrapper"] = int(mark)
+        if mark:
+            return system, stats
         if system in IDENTITY_SUBS:
             stats["identity"] = 1
             return IDENTITY_SUBS[system], stats
         return system, stats
     out = []
     for b in system or []:
+        if isinstance(b, dict) and b.get("type") == "text":
+            t, mark = split_mark(b.get("text", ""))
+            if mark:
+                stats["wrapper"] = 1
+                if t.strip():
+                    b = {**b, "text": t}
+                else:  # never sent empty (a 400 with cache_control): its cache_control moves back one block
+                    if "cache_control" in b and out and isinstance(out[-1], dict) and "cache_control" not in out[-1]:
+                        out[-1] = {**out[-1], "cache_control": b["cache_control"]}
+                    continue
         if isinstance(b, dict) and b.get("type") == "text" and b.get("text") in IDENTITY_SUBS:
             b = {**b, "text": IDENTITY_SUBS[b["text"]]}
             stats["identity"] += 1

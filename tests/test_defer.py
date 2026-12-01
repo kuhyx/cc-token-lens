@@ -1,0 +1,64 @@
+"""cc_strip_defer: wrapper sessions get full tools deferred behind ToolSearch; others keep them unlisted."""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from test_proxy import load  # noqa: E402
+
+
+class Defer(unittest.TestCase):
+    def setUp(self):
+        self.p = load("cc_strip_proxy")
+
+    def test_wrapper_mark_taken_out_of_system(self):
+        cc = {"type": "ephemeral"}
+        ident = {"type": "text", "text": "You are Claude Code."}
+        out, st = self.p.strip_system([ident, {"type": "text", "text": "cctl:wrapper", "cache_control": cc}])
+        self.assertEqual((out, st["wrapper"]), ([{**ident, "cache_control": cc}], 1))
+        out, st = self.p.strip_system([ident])
+        self.assertEqual(st["wrapper"], 0)
+        self.assertEqual(self.p.strip_system("cctl:wrapper\n")[0], "")
+        # Claude Code appends its own paragraphs (enableArtifact: one about Artifact) to the prompt file's text
+        out, st = self.p.strip_system([ident, {"type": "text", "text": "cctl:wrapper\n\nTo make a change."}])
+        self.assertEqual((out[1]["text"], st["wrapper"]), ("To make a change.", 1))
+
+    def test_wrapper_defers_full_tools_and_moves_their_lists(self):
+        tool = lambda n: {"name": n, "description": n + " does things", "input_schema": {}}  # noqa: E731
+        tools = [tool(n) for n in ("Bash", "ToolSearch", "Skill", "Workflow", "NotebookEdit")]
+        skills = "The following skills are available for use with the Skill tool:\n\n- a: b\n\n"
+        deferred = "The following deferred tools are now available via ToolSearch:\nLSP\nNotebookEdit\n\n"
+        sys_msg = {"role": "system", "content": [{"type": "text", "text": deferred + skills}]}
+        later = {"role": "system", "content": [{"type": "text", "text": deferred}]}
+        user = {"role": "user", "content": [{"type": "text", "text": "hi"}]}
+        new, msgs, st = self.p.defer_tools(tools, [sys_msg, user, later], 1)
+        self.assertEqual([t["name"] for t in new if t.get("defer_loading")], ["Skill", "Workflow"])
+        self.assertEqual(st["defer"], 2)
+        self.assertEqual(msgs[0]["content"][0]["text"],
+                         "The following deferred tools are now available via ToolSearch:\n"
+                         "LSP\nNotebookEdit\nSkill\nWorkflow\n\n", "names join the first list; skills list leaves")
+        self.assertEqual(msgs[2], later, "a later list stays as Claude Code wrote it")
+        skill = next(t for t in new if t["name"] == "Skill")
+        self.assertEqual(skill["description"], "Skill does things\n\n" + skills.strip("\n"))
+        self.assertNotIn("defer_loading", tools[2], "input must not be modified")
+
+    def test_other_sessions_keep_undenied_tools_unlisted(self):
+        tool = lambda n, **k: {"name": n, "description": "", "input_schema": {}, **k}  # noqa: E731
+        tools = [tool("ToolSearch"), tool("Workflow"), tool("NotebookEdit", defer_loading=True), tool("Skill")]
+        deferred = ("The following deferred tools are now available via ToolSearch:\nLSP\n"
+                    "NotebookEdit\nRemoteTrigger: triggers\n\n")
+        msgs = [{"role": "system", "content": [{"type": "text", "text": deferred}]}]
+        new, out, st = self.p.defer_tools(tools, msgs, 0)
+        self.assertEqual([t["name"] for t in new if t.get("defer_loading")], ["Workflow", "NotebookEdit"])
+        self.assertEqual(out[0]["content"][0]["text"], "The following deferred tools are now available via ToolSearch:\nLSP\n\n")
+        self.assertEqual((st["defer"], st["unlisted"]), (1, 2))
+        only = [{"role": "system", "content": "The following deferred tools are now available via ToolSearch:\nCronList\n"}]
+        self.assertEqual(self.p.defer_tools(tools, only, 0)[1], [], "a list left empty goes, never sent empty")
+
+    def test_nothing_deferred_without_tool_search(self):
+        tools = [{"name": "Workflow", "description": "", "input_schema": {}}]
+        self.assertEqual(self.p.defer_tools(tools, [], 1)[0], tools)
+
+
+if __name__ == "__main__":
+    unittest.main()

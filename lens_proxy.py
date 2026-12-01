@@ -39,6 +39,11 @@ def _proxy_strip_tools_fn():
     return getattr(_proxy["mod"], "strip_tools", None) if _proxy["mod"] else None
 
 
+def _proxy_defer_fn():
+    _proxy_strip_fn()  # loads the module
+    return getattr(_proxy["mod"], "defer_tools", None) if _proxy["mod"] else None
+
+
 def _proxy_strip_system_fn():
     _proxy_strip_fn()  # loads the module
     return getattr(_proxy["mod"], "strip_system", None) if _proxy["mod"] else None

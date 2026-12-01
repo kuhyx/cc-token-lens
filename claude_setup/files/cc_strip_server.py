@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from cc_strip_conf import (CACHE_DIR, DUMP, STRIPPED_LOG, UPSTREAM, UPSTREAM_CAFILE, UPSTREAM_HOST,
     UPSTREAM_PORT)
-from cc_strip_rules import strip_messages, strip_system, strip_tools
+from cc_strip_rules import defer_tools, strip_messages, strip_system, strip_tools
 from cc_strip_specs import TOOL_SPECS
 
 
@@ -124,6 +124,9 @@ class H(BaseHTTPRequestHandler):
                 if "system" in body:
                     body["system"], sst = strip_system(body["system"])
                     st.update(sst)
+                if "tools" in body:  # after strip_system, which says whether the wrapper started the session
+                    body["tools"], body["messages"], dst = defer_tools(body["tools"], body["messages"], st.get("wrapper"))
+                    st.update(dst)
                 new = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
                 if DUMP:
                     os.makedirs(DUMP, exist_ok=True)

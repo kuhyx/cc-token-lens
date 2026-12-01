@@ -10,8 +10,9 @@ Components (all on by default; pick with --only / --skip):
            removed from the system prompt), no git instructions, no attribution header,
            and no automatic CLAUDE.md loading.
   wrapper  a `claude` shell function (bash/zsh, PowerShell) that makes sure the proxy runs
-           and starts every interactive session with an empty system prompt file
-           (--system-prompt-file ~/.claude/min-system-prompt.txt) and --strict-mcp-config
+           and starts every interactive session with a system prompt file holding only a
+           marker the proxy takes out (--system-prompt-file ~/.claude/min-system-prompt.txt;
+           the proxy then defers the big tools behind ToolSearch) and --strict-mcp-config
            (MCP servers only from --mcp-config, never the global ones).
   lean     settings that keep extra features out of the request: bundled skills, auto
            memory, claude.ai connectors/plugins/skills sync, advisor tool, artifacts, away
@@ -61,33 +62,16 @@ REMOVE_PROMPT_STRINGS = [
     "If you need the user to run a shell command themselves (e.g., an interactive login like `gcloud auth login`), suggest they type `! <command>` in the prompt — the `!` prefix runs the command in this session so its output lands directly in the conversation.",
 ]
 
-# Every session reads this list, release-pipeline runs too, so it keeps the tools those use:
-# Agent, ListAgents, SendMessage, Skill, ToolSearch, Write, TaskStop, Monitor, ReportFindings,
-# WebFetch, WebSearch, ReadMcpResourceTool (from the pipeline's streams, 2026-12-01).
-# Interactive sessions only (the `claude` wrapper): the pipeline uses these, you don't need them by hand.
-# A skill you type as /name still loads; the model just can't pick one by itself or start subagents.
-INTERACTIVE_DENY = "--disallowedTools=Skill,Agent,ListAgents,ReportFindings"
-
+# Every session reads this list, release-pipeline runs too. Tools whose line in the deferred-tools list
+# costs <= 20 tokens are NOT here: cc_strip_proxy defers them in `claude` wrapper sessions (cc_strip_defer:
+# DEFER, UNDENIED) and keeps them unlisted elsewhere. Still denied: McpTaskCheck (its line costs 67), and
+# tools no capture has shown (so never measured).
 DENY_TOOLS = [
-    "Workflow",
-    "ScheduleWakeup",
-    "AskUserQuestion",
-    "CronCreate",
-    "RemoteTrigger",
-    "EnterPlanMode",
-    "EnterWorktree",
-    "ExitWorktree",
-    "DesignSync",
     "SendToProject",
     "EndConversation",
     "FetchInboxMessage",
-    "ExitPlanMode",
-    "PushNotification",
     "SendUserFile",
-    "NotebookEdit",
     "McpTaskCheck",
-    "CronDelete",
-    "CronList",
     "ListMcpResourcesTool",
     "ReadMcpResourceDirTool",
     "SendToProjectContext",
@@ -95,6 +79,9 @@ DENY_TOOLS = [
     "SendFeedback",
     "Agent(claude-code-guide)",  # interactive-only subagent type; -p never lists it
 ]
+
+# The wrapper's --system-prompt-file: cc_strip_proxy recognises wrapper sessions by it and takes it out.
+WRAPPER_MARK = "cctl:wrapper"  # = cc_strip_defer.WRAPPER_MARK
 
 COMPONENTS = {
     "proxy": {
@@ -117,11 +104,11 @@ COMPONENTS = {
         "settings": {"includeGitInstructions": False},
     },
     "wrapper": {
-        "summary": "`claude` shell function: proxy check + empty system prompt + --strict-mcp-config",
-        "system_prompt": "",  # contents of ~/.claude/min-system-prompt.txt
+        "summary": "`claude` shell function: proxy check + a system prompt cc_strip_proxy takes out + --strict-mcp-config",
+        "system_prompt": WRAPPER_MARK,  # contents of ~/.claude/min-system-prompt.txt
         # written to ~/.claude/wrapper-flags, which the shell function, the lens's dry-run
         # capture and the continue launcher all read: change them here, then re-run install
-        "flags": ["--system-prompt-file", "{min_prompt}", "--strict-mcp-config", INTERACTIVE_DENY],
+        "flags": ["--system-prompt-file", "{min_prompt}", "--strict-mcp-config"],
     },
     "lean": {
         "summary": "settings that keep optional features out of every request",
@@ -135,7 +122,7 @@ COMPONENTS = {
             "syncClaudeAiPlugins": False,
             "syncClaudeAiSkills": False,
             "disableClaudeAiConnectors": True,
-            "enableArtifact": False,
+            "enableArtifact": False,  # True adds a ~140-token Artifact paragraph to the system prompt, deferred or not
             "workflowKeywordTriggerEnabled": False,
             "awaySummaryEnabled": False,
         },

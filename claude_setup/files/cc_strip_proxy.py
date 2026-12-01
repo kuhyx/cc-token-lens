@@ -54,7 +54,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # modules sit next to this file
 
 from cc_strip_conf import CACHE_DIR, CERT_DIR, PORT, UPSTREAM
-from cc_strip_rules import strip_messages, strip_system, strip_tools  # noqa: F401
+from cc_strip_rules import defer_tools, strip_messages, strip_system, strip_tools  # noqa: F401
 from cc_strip_server import H, TLSServer, _inflight, _log
 
 
@@ -103,7 +103,7 @@ def _watchdog():
 
 SELF = os.path.abspath(__file__)
 # The proxy is this file plus these modules beside it; a change to any of them reloads it.
-MODULES = ("cc_strip_conf", "cc_strip_context", "cc_strip_rules", "cc_strip_specs", "cc_strip_server")
+MODULES = ("cc_strip_conf", "cc_strip_context", "cc_strip_defer", "cc_strip_rules", "cc_strip_specs", "cc_strip_server")
 PARTS = [SELF] + [os.path.join(os.path.dirname(SELF), m + ".py") for m in MODULES]
 
 

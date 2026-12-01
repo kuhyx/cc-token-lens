@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from lens_proxy import _proxy_strip_fn, _proxy_strip_system_fn, _proxy_strip_tools_fn, proxy_stats
+from lens_proxy import _proxy_defer_fn, _proxy_strip_fn, _proxy_strip_system_fn, _proxy_strip_tools_fn, proxy_stats
 from lens_segments import Segment, attribute, classify_user_text, flatten_content, split_headings, spread
 from lens_util import estimate_tokens, filter_system_blocks
 
@@ -20,8 +20,8 @@ class SegmentsMixin:
         shape = self.shape_for(req) or {}
         system = shape.get("system")
         req.proxy = proxy_stats(req.response_id)
-        sfn = _proxy_strip_system_fn() if req.proxy and req.proxy.get("identity") else None
-        if sfn and system is not None:  # proxy swapped the identity line -> show it as sent
+        sfn = _proxy_strip_system_fn() if req.proxy and (req.proxy.get("identity") or req.proxy.get("wrapper")) else None
+        if sfn and system is not None:  # proxy swapped the identity line / took out the wrapper's mark
             system, _ = sfn(system)
         tools = shape.get("tools") or []
         # a proxy that logs "lists" also cut the skills/agent lists of tools the request lacked
@@ -33,6 +33,9 @@ class SegmentsMixin:
         fn = _proxy_strip_fn() if req.proxy else None
         if fn:  # same function, same inputs as the proxy -> same messages as on the wire
             msgs, _ = fn(msgs, keep_email=not req.proxy.get("email"), tool_names=names)
+        dfn = _proxy_defer_fn() if req.proxy and "defer" in req.proxy else None
+        if dfn and tools:  # logged by a proxy that defers tools -> same step, same inputs
+            tools, msgs, _ = dfn(tools, msgs, req.proxy.get("wrapper"))
         return system, tools, msgs
 
     def segments(self, rid):

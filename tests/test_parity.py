@@ -20,7 +20,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, FILES)
 from claude_setup import profile  # noqa: E402
 from claude_setup.common import CLAUDE, CLAUDE_JSON  # noqa: E402
-from cc_strip_rules import strip_messages, strip_system, strip_tools  # noqa: E402
+from cc_strip_rules import defer_tools, strip_messages, strip_system, strip_tools  # noqa: E402
 
 CAPTURE = Path(ROOT, "web", "src", "lib", "capture.mjs").as_uri()
 RUN = ("import {capture} from '%s';const [cwd,mode,flags,settings]=process.argv.slice(1);"
@@ -56,9 +56,16 @@ def config_copy(tmp):
     return cfg
 
 
+INTERACTIVE_ONLY = ("AskUserQuestion", "EnterPlanMode", "ExitPlanMode")
+
+
 def stripped(body):
-    return {"system": strip_system(body["system"])[0], "tools": strip_tools(body["tools"])[0],
-            "messages": strip_messages(body["messages"], tool_names={t["name"] for t in body["tools"]})[0]}
+    """The proxy's steps, in its order (cc_strip_server)."""
+    messages = strip_messages(body["messages"], tool_names={t["name"] for t in body["tools"]})[0]
+    tools = strip_tools(body["tools"])[0]
+    system, sst = strip_system(body["system"])
+    tools, messages, _ = defer_tools(tools, messages, sst["wrapper"])
+    return {"system": system, "tools": tools, "messages": messages}
 
 
 @unittest.skipUnless(os.environ.get("CCTL_PARITY") == "1", "set CCTL_PARITY=1 (runs Claude Code, ~15 s)")
@@ -69,8 +76,9 @@ class InteractiveMatchesPrint(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="cctl-parity-")
         self.addCleanup(shutil.rmtree, tmp, True)
         prompt_file = os.path.join(tmp, "min-system-prompt.txt")
-        open(prompt_file, "w").close()
-        flags = json.dumps(["--system-prompt-file", prompt_file, "--strict-mcp-config", profile.INTERACTIVE_DENY])  # what the wrapper adds
+        with open(prompt_file, "w") as f:
+            f.write(profile.COMPONENTS["wrapper"]["system_prompt"])
+        flags = json.dumps([prompt_file if f == "{min_prompt}" else f for f in profile.COMPONENTS["wrapper"]["flags"]])  # what the wrapper adds
         env = dict(os.environ, CLAUDE_CONFIG_DIR=config_copy(tmp), TMPDIR=tmp)
         got = {}
         for mode in ("interactive", "print"):
@@ -79,6 +87,10 @@ class InteractiveMatchesPrint(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             got[mode] = stripped(json.loads(r.stdout))
         i, p = got["interactive"], got["print"]
+        # Claude Code offers these only interactively (-p has no one to ask, no plan mode); deferred,
+        # each adds only its name to the deferred-tools list (<= 9 tokens).
+        i = {**i, "tools": [t for t in i["tools"] if t["name"] not in INTERACTIVE_ONLY],
+             "messages": json.loads(re.sub(r"\\n(%s)(?=\\n)" % "|".join(INTERACTIVE_ONLY), "", json.dumps(i["messages"])))}
         ti, tp = {t["name"] for t in i["tools"]}, {t["name"] for t in p["tools"]}
         self.assertEqual(ti, tp, f"tools only interactive: {sorted(ti - tp)}; only -p: {sorted(tp - ti)}")
         self.assertEqual(json.dumps(i["tools"], indent=1), json.dumps(p["tools"], indent=1), "tools")
