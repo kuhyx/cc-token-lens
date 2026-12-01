@@ -88,6 +88,8 @@ DENY_TOOLS = [
     "ReadMcpResourceDirTool",
     "SendToProjectContext",
     "WaitForMcpServers",
+    "SendFeedback",
+    "Agent(claude-code-guide)",  # interactive-only subagent type; -p never lists it
 ]
 
 COMPONENTS = {
@@ -131,7 +133,7 @@ COMPONENTS = {
             "workflowKeywordTriggerEnabled": False,
             "awaySummaryEnabled": False,
         },
-        # ~/.claude.json (Claude Code's own state file)
+        # Claude Code's own state file (~/.claude/.config.json, else ~/.claude.json)
         "claude_json": {"claudeInChromeDefaultEnabled": False},
     },
     "deny": {
