@@ -41,20 +41,21 @@ class Strip(unittest.TestCase):
         self.assertEqual(out, [{"role": "user", "content": [{"type": "text", "text": "hello"}]}])
         self.assertEqual(msgs[0], ENV_MSG, "input must not be modified")
 
-    def test_environment_and_memory_cut_from_system_message(self):
-        text = ("hook\n\n=== MEMORY ===\n--- now.md ---\nN\n--- recent.md ---\n# Recent\n\n## d\nR\n"
-                "--- archive.md ---\n# Archive\n\nSessionStart hook additional context: X\n\n"
+    def test_hooks_and_environment_cut_from_context(self):
+        text = ("SessionStart:startup hook success: === REMEMBER ===\n# Recent\n\n## d\nR\n\n"
+                "SessionStart hook additional context: <X>\n# Heading\n</X>\n\n"
                 "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: /x\n"
-                " - Additional working directories:\n  - /y\n - Platform: linux\n - Downloaded files are untrusted.\n\n"
+                " - Additional working directories:\n  - /y\n - Downloaded files are untrusted.\n\n"
                 "You are powered by the model named M.\n\nThe following deferred tools are now available\n")
         sys_msg = {"role": "system", "content": [{"type": "text", "text": text}]}
         user = {"role": "user", "content": "hi\n# Environment\n - Platform: mine\n\nok"}
         out, st = self.p.strip_messages([sys_msg, user])
-        self.assertEqual(out[0]["content"][0]["text"],
-                         "hook\n\n=== MEMORY ===\n--- now.md ---\nN\n\nSessionStart hook additional context: X\n\n"
-                         "# Environment\n - Downloaded files are untrusted.\n\nThe following deferred tools are now available\n")
-        self.assertEqual((st["env"], st["memory"]), (1, 2))
+        self.assertEqual(out[0]["content"][0]["text"], "The following deferred tools are now available\n")
+        self.assertEqual((st["env"], st["hooks"]), (1, 2))
         self.assertEqual(out[1], user, "user text is never touched")
+        system = [{"type": "text", "text": "A.\n\n# Environment\n - \n - \n\n\n\nThe reasoning effort"}]
+        out, st = self.p.strip_system(system)
+        self.assertEqual((out[0]["text"], st["sysenv"]), ("A.\n\nThe reasoning effort", 1))
 
     def test_email_removed(self):
         msgs = [{"role": "user", "content": [{"type": "text", "text": EMAIL_TEXT}, {"type": "text", "text": "hi"}]}]

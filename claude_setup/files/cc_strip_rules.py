@@ -4,15 +4,12 @@ import copy
 import re
 
 from cc_strip_conf import KEEP_EMAIL
-from cc_strip_context import strip_context_message
+from cc_strip_context import strip_context_message, strip_system_env
 from cc_strip_specs import DROP, KEEP, TOOL_SPECS
 
 
 REMINDER_HEAD = "<system-reminder>\nAs you answer the user's questions, you can use the following context:\n"
-
-
 EMAIL_RE = re.compile(r"# userEmail\n.*?(?=\n# |\n\nClaude Code attached this context)", re.S)
-
 
 EMPTY_REMINDER_RE = re.compile(re.escape(REMINDER_HEAD) + r"\s*\n*Claude Code attached this context.*?</system-reminder>\n?", re.S)
 
@@ -41,7 +38,7 @@ def _strip_email(text):
 
 def strip_messages(messages, keep_email=KEEP_EMAIL):
     """Return (new_messages, stats). Does not modify the input."""
-    stats = {"env": 0, "email": 0, "memory": 0}
+    stats = {"env": 0, "email": 0, "hooks": 0}
     out = []
     for m in messages:
         if _is_env(m):
@@ -125,6 +122,7 @@ IDENTITY_SUBS = {
 def strip_system(system):
     """Return (new_system, stats). Does not modify the input."""
     stats = {"identity": 0}
+    system, stats["sysenv"] = strip_system_env(system)
     if isinstance(system, str):
         if system in IDENTITY_SUBS:
             stats["identity"] = 1
