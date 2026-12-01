@@ -73,6 +73,8 @@ export function setupEntries(cwd) {
   for (const f of ["settings.json", "settings.local.json", "CLAUDE.md", "AGENTS.md", "remote-settings.json",
     "plugins/installed_plugins.json", "plugins/blocklist.json"]) file(path.join(CL, f));
   for (const d of ["rules", "skills", "agents", "commands", "output-styles"]) walk(path.join(CL, d), m);
+  // cc_strip_proxy's code: the lens applies it to show what is sent, so a change is a setup change
+  try { for (const f of fs.readdirSync(path.join(CL, "scripts")).sort()) if (/^cc_strip_.*\.py$/.test(f)) file(path.join(CL, "scripts", f)); } catch {}
   // managed policy
   walk("/etc/claude-code", m);
   // Claude Code version (lens always runs the newest installed one)
