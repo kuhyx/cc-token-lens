@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import unittest
 
@@ -104,6 +105,52 @@ class SetupRoundTrip(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.assertFalse(self.health(), "proxy still answering after uninstall")
+
+    def install_proxy(self):
+        r = run([LENS, "setup", "install", "--yes", "--no-service", "--only", "proxy", "--port", str(self.port)], self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr + "\nproxy.log:\n" + self.proxy_log())
+
+    def test_uninstall_points_running_sessions_past_the_proxy_first(self):
+        self.install_proxy()
+        seen = []
+        stop = threading.Event()
+
+        def watch():
+            while not stop.is_set():
+                try:
+                    with open(self.settings) as f:
+                        seen.append(json.load(f).get("env", {}).get("ANTHROPIC_BASE_URL"))
+                except (OSError, ValueError):
+                    pass
+                time.sleep(0.02)
+
+        t = threading.Thread(target=watch)
+        t.start()
+        env = dict(self.env, ANTHROPIC_BASE_URL="https://gateway.example", CC_STRIP_HANDOFF_WAIT="1")
+        r = run([LENS, "setup", "uninstall"], env)
+        stop.set()
+        t.join()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("https://gateway.example", seen)
+        with open(self.settings) as f:
+            self.assertEqual(json.load(f), USER_SETTINGS)
+
+    def test_handoff_url_defaults_to_anthropic(self):
+        sys.path.insert(0, ROOT)
+        from claude_setup.uninstall import handoff_url
+        proxy = f"https://127.0.0.1:{self.port}"
+        self.assertEqual(handoff_url({}, proxy), "https://api.anthropic.com")
+        self.assertEqual(handoff_url({"ANTHROPIC_BASE_URL": proxy}, proxy), "https://api.anthropic.com")
+        self.assertEqual(handoff_url({"ANTHROPIC_BASE_URL": "https://gw"}, proxy), "https://gw")
+
+    def test_uninstall_refuses_inside_claude_code(self):
+        self.install_proxy()
+        r = run([LENS, "setup", "uninstall"], dict(self.env, CLAUDECODE="1"))
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("plain terminal", r.stderr)
+        with open(self.settings) as f:
+            self.assertEqual(json.load(f)["env"]["ANTHROPIC_BASE_URL"], f"https://127.0.0.1:{self.port}")
+        self.assertTrue(self.health(), "proxy stopped by a refused uninstall")
 
     def test_user_edit_survives_uninstall(self):
         run([LENS, "setup", "install", "--yes", "--no-service", "--only", "lean", "--port", str(self.port)], self.env)

@@ -1,14 +1,34 @@
 """Setup uninstall (puts back what install.py recorded) and status."""
 
+import copy
 import os
 import shutil
 import time
 from . import profile, refguard, service
 
-from .common import (BEGIN, CLAUDE_JSON, HOME, MANIFEST, MIN_PROMPT, SETTINGS, TRUST, _drop_empty, _get,
+from .common import (ABSENT, BEGIN, CLAUDE_JSON, HOME, MANIFEST, MIN_PROMPT, SETTINGS, TRUST, _drop_empty, _get,
     _load_json, _read, _save_json, _set, load_manifest)
 from .components import _ctl, _fill, _has_hook, _hook_script
 from .shellrc import rc_targets, remove_block
+
+BASE_URL = ["env", "ANTHROPIC_BASE_URL"]
+ANTHROPIC_URL = "https://api.anthropic.com"
+HANDOFF_WAIT_SECONDS = 5  # a running session picked a settings change up within ~3 s when measured
+
+
+def handoff_url(environ, proxy_url):
+    """Where running sessions should send requests once the proxy stops: the shell's own URL, else Anthropic."""
+    url = environ.get("ANTHROPIC_BASE_URL")
+    return url if url and url != proxy_url else ANTHROPIC_URL
+
+
+def _hand_off(settings, ind, url):
+    """A running Claude Code session takes a changed settings env value but keeps a deleted one,
+    so write `url` and let sessions pick it up before the key goes and the proxy stops."""
+    bridge = copy.deepcopy(settings)
+    _set(bridge, BASE_URL, url)
+    _save_json(SETTINGS, bridge, ind)
+    time.sleep(float(os.environ.get("CC_STRIP_HANDOFF_WAIT", HANDOFF_WAIT_SECONDS)))
 
 
 # --------------------------------------------------------------------------
@@ -19,6 +39,10 @@ def uninstall(log=print):
     if not os.path.exists(MANIFEST):
         log("nothing to uninstall (no " + MANIFEST + ")")
         return []
+    if "proxy" in m["components"] and os.environ.get("CLAUDECODE"):
+        raise refguard.Blocked("refusing to uninstall from inside Claude Code: stopping the proxy cuts off "
+                               "the sessions that send through it, this one included.",
+                               ["run `cc-token-lens setup uninstall` from a plain terminal"])
     # Nothing is changed when a file we'd delete (or swap for its backup) is still named elsewhere.
     from .install import owned_lines
     changes = {}
@@ -36,6 +60,8 @@ def uninstall(log=print):
     kept = []
     settings, ind = _load_json(SETTINGS)
     cj, cj_ind = _load_json(CLAUDE_JSON)
+    proxy_url = next((e["set"] for e in m["keys"] if e["path"] == BASE_URL), None)
+    routed = proxy_url is not None and _get(settings, BASE_URL) == proxy_url
     for e in reversed(m["keys"]):
         target = settings if e["file"] == "settings" else cj
         cur = _get(target, e["path"])
@@ -57,6 +83,8 @@ def uninstall(log=print):
                 del settings["hooks"][h["event"]]
             if not settings["hooks"]:
                 del settings["hooks"]
+    if routed and _get(settings, BASE_URL) == ABSENT:
+        _hand_off(settings, ind, handoff_url(os.environ, proxy_url))
     _save_json(SETTINGS, settings, ind)
     if any(e["file"] == "claude_json" for e in m["keys"]) and os.path.exists(CLAUDE_JSON):
         _save_json(CLAUDE_JSON, cj, cj_ind)
