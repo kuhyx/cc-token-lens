@@ -20,7 +20,27 @@ WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 STATE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "cc-token-lens")
 SERVER_STATE = os.path.join(STATE, "server.json")
-NODE_MIN = (22, 23)  # astro 7's engines field
+NODE_MIN = (22, 23, 4)  # astro 7's engines field
+
+
+def _version(text):
+    try:
+        return tuple(int(x) for x in text.strip().lstrip("v").split(".")[:3])
+    except ValueError:
+        return (0,)
+
+
+def _nvm_node():
+    """The newest nvm-installed node that meets NODE_MIN, or None."""
+    root = os.path.join(os.environ.get("NVM_DIR") or os.path.join(os.path.expanduser("~"), ".nvm"), "versions", "node")
+    try:
+        best = max(os.listdir(root), key=_version, default=None)
+    except OSError:
+        return None
+    node = best and os.path.join(root, best, "bin", "node")
+    if node and _version(best) >= NODE_MIN and os.access(node, os.X_OK):
+        return node
+    return None
 
 
 def _alive(url, timeout=0.5):
@@ -37,11 +57,11 @@ def _node():
         raise SystemExit("Node.js is not on PATH. Install Node >= 22 (https://nodejs.org), "
                          "or use `cc-token-lens classic` (Python only).")
     out = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip().lstrip("v")
-    try:
-        ver = tuple(int(x) for x in out.split(".")[:2])
-    except ValueError:
-        ver = (0, 0)
-    if ver < NODE_MIN:
+    if _version(out) < NODE_MIN:
+        newer = _nvm_node()
+        if newer:
+            os.environ["PATH"] = os.path.dirname(newer) + os.pathsep + os.environ.get("PATH", "")
+            return newer
         raise SystemExit(f"Node {out or '?'} is too old; the web UI needs >= {'.'.join(map(str, NODE_MIN))}. "
                          "`cc-token-lens classic` works without Node.")
     return node
@@ -73,13 +93,14 @@ def _sources():
 
 def _prepare(dev, log=print):
     """npm ci on first run; `astro build` when the build is missing or older than the sources."""
+    node = _node()
     if not os.path.isdir(os.path.join(WEB, "node_modules", "astro")):
         log("installing web UI dependencies (npm ci, first run only)...")
         subprocess.run([_npm(), "ci", "--no-audit", "--no-fund"], cwd=WEB, check=True, shell=WINDOWS)
     entry = os.path.join(WEB, "dist", "server", "entry.mjs")
     if not dev and (not os.path.exists(entry) or os.path.getmtime(entry) < _newest_mtime(*_sources())):
         log("building the web UI...")
-        subprocess.run([_node(), os.path.join(WEB, "node_modules", "astro", "bin", "astro.mjs"), "build"],
+        subprocess.run([node, os.path.join(WEB, "node_modules", "astro", "bin", "astro.mjs"), "build"],
                        cwd=WEB, check=True)
     return entry
 
