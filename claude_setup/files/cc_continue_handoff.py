@@ -228,9 +228,9 @@ def handoff_file(transcript: Path) -> Path:
     return HANDOFF_DIR / f"auto-{transcript.stem}.md"
 
 
-def write(transcript: Path, cwd: Path, extra_prompt: str = "") -> Path:
-    HANDOFF_DIR.mkdir(parents=True, exist_ok=True)
-    path = handoff_file(transcript)
+def write(transcript: Path, cwd: Path, extra_prompt: str = "", directory: Path | None = None) -> Path:
+    path = directory / handoff_file(transcript).name if directory else handoff_file(transcript)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(build(transcript, cwd, extra_prompt), encoding="utf-8")
     tmp.replace(path)

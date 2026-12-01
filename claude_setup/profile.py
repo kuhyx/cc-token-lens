@@ -61,17 +61,13 @@ REMOVE_PROMPT_STRINGS = [
     "If you need the user to run a shell command themselves (e.g., an interactive login like `gcloud auth login`), suggest they type `! <command>` in the prompt — the `!` prefix runs the command in this session so its output lands directly in the conversation.",
 ]
 
+# Every session reads this list, release-pipeline runs too, so it keeps the tools those use:
+# Agent, ListAgents, SendMessage, Skill, ToolSearch, Write, TaskStop, Monitor, ReportFindings,
+# WebFetch, WebSearch, ReadMcpResourceTool (from the pipeline's streams, 2026-12-01).
 DENY_TOOLS = [
     "Workflow",
     "ScheduleWakeup",
-    "ReportFindings",
-    "ListAgents",
-    "Agent",
-    "Skill",
     "AskUserQuestion",
-    "ToolSearch",
-    "Write",
-    "SendMessage",
     "CronCreate",
     "RemoteTrigger",
     "EnterPlanMode",
@@ -85,18 +81,13 @@ DENY_TOOLS = [
     "PushNotification",
     "SendUserFile",
     "NotebookEdit",
-    "WebFetch",
-    "WebSearch",
-    "TaskStop",
     "McpTaskCheck",
     "CronDelete",
     "CronList",
     "ListMcpResourcesTool",
-    "ReadMcpResourceTool",
     "ReadMcpResourceDirTool",
     "SendToProjectContext",
     "WaitForMcpServers",
-    "Monitor",
 ]
 
 COMPONENTS = {

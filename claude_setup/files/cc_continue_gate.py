@@ -17,7 +17,10 @@ default 150000 tokens):
 Once per session (a memo dir); a prompt typed into the capped session later is
 told where the work continues. A launch that failed is retried on the next
 prompt. A chain stops after $CC_CONTINUE_MAX_DEPTH (default 10) handoffs in a
-row. CC_CONTINUE=0 keeps the cap but never launches. Any internal error exits
+row. CC_CONTINUE=0 keeps the cap but never launches. A headless runner that
+continues the work itself sets $CC_CONTINUE_HANDOFF_DIR (with CC_CONTINUE=0, so
+an older gate never launches either): the handoff goes there, its path in the
+stop reason, and nothing is launched. Any internal error exits
 0 (fail open): a broken gate must never wedge a session.
 """
 from __future__ import annotations
@@ -92,6 +95,11 @@ def launch_state(memo: Path) -> str:
 
 def auto_continue(event: dict, transcript: Path, model: str) -> str:
     """Write the handoff and start the continuation; returns the user-facing note."""
+    headless = os.environ.get("CC_CONTINUE_HANDOFF_DIR")
+    if headless:  # a headless runner (the release pipeline) continues the work itself: no terminal tab
+        import cc_continue_handoff as handoff
+        cwd = Path(event.get("cwd") or Path.home())
+        return f"handoff: {handoff.write(transcript, cwd, event.get('prompt') or '', Path(headless))}"
     if os.environ.get("CC_CONTINUE", "1") == "0":
         return "/clear to continue"
     import cc_continue_handoff as handoff

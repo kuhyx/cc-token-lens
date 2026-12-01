@@ -66,7 +66,9 @@ class SetupRoundTrip(unittest.TestCase):
         sys.path.insert(0, ROOT)
         from claude_setup import profile
         self.assertEqual(json.loads(s["env"]["CLAUDE_CODE_REMOVE_PROMPT_STRINGS"]), profile.REMOVE_PROMPT_STRINGS)
-        self.assertIn("Monitor", s["permissions"]["deny"])
+        self.assertIn("Workflow", s["permissions"]["deny"])
+        for tool in ("Skill", "ToolSearch", "TaskStop", "Agent", "Monitor"):  # the release pipeline's
+            self.assertNotIn(tool, s["permissions"]["deny"])
         self.assertEqual(s["permissions"]["deny"].count("Write"), 1)
         self.assertTrue(any("cc_strip_pending.py" in h["command"] for g in s["hooks"]["UserPromptSubmit"] for h in g["hooks"]))
         for ev in ("UserPromptSubmit", "PreToolUse"):
