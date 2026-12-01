@@ -58,7 +58,7 @@ def config_copy(tmp):
 
 def stripped(body):
     return {"system": strip_system(body["system"])[0], "tools": strip_tools(body["tools"])[0],
-            "messages": strip_messages(body["messages"])[0]}
+            "messages": strip_messages(body["messages"], tool_names={t["name"] for t in body["tools"]})[0]}
 
 
 @unittest.skipUnless(os.environ.get("CCTL_PARITY") == "1", "set CCTL_PARITY=1 (runs Claude Code, ~15 s)")

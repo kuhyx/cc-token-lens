@@ -36,15 +36,15 @@ def _strip_email(text):
     return EMPTY_REMINDER_RE.sub("", text)  # nothing else left in the reminder -> drop it
 
 
-def strip_messages(messages, keep_email=KEEP_EMAIL):
-    """Return (new_messages, stats). Does not modify the input."""
-    stats = {"env": 0, "email": 0, "hooks": 0}
+def strip_messages(messages, keep_email=KEEP_EMAIL, tool_names=None):
+    """(new_messages, stats); input unchanged. tool_names: the request's tools (see strip_lists)."""
+    stats = {"env": 0, "email": 0, "hooks": 0, "lists": 0}
     out = []
     for m in messages:
         if _is_env(m):
             stats["env"] += 1
             continue
-        if (m := strip_context_message(m, stats)) is None:  # the cut emptied it: an empty text block is a 400
+        if (m := strip_context_message(m, stats, tool_names)) is None:  # the cut emptied it: an empty text block is a 400
             continue
         c = m.get("content")
         if not keep_email and isinstance(c, list):

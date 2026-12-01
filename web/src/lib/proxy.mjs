@@ -16,7 +16,8 @@ import importlib.util, json, sys
 spec = importlib.util.spec_from_file_location("cc_strip_proxy", sys.argv[1])
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 body = json.load(sys.stdin)
-body["messages"], stats = m.strip_messages(body.get("messages", []))
+names = {t.get("name") for t in body["tools"] if isinstance(t, dict)} if "tools" in body else None
+body["messages"], stats = m.strip_messages(body.get("messages", []), tool_names=names)
 if "tools" in body and hasattr(m, "strip_tools"):
     body["tools"], tstats = m.strip_tools(body["tools"])
     stats.update(tstats)

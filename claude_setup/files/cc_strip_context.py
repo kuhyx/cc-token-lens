@@ -21,6 +21,30 @@ AUTO_RE = re.compile(r"^While auto mode is active:\n.*?(?=^SessionStart|^# Envir
                      r"|^Available agent types|^# MCP Server Instructions|^The following skills are available|\Z)", re.S | re.M)
 
 
+# The skills list and the agent-types list, once their tool is gone. A session started with
+# Skill/Agent and resumed without them (the wrapper's --disallowedTools) keeps sending the lists
+# in its history, ~9k tokens, of no use to a model that can't call the tool. Each list runs to
+# the next section, or a markdown heading such as "## Exited Plan Mode" (ending early only
+# leaves some of the list in).
+LIST_END = (r"(?=^SessionStart|^#{1,2} |^The following deferred tools|^Available agent types"
+            r"|^The following skills are available|^While auto mode|\Z)")
+LISTS = {
+    "Skill": re.compile(r"^The following skills are available for use with the Skill tool:\n.*?" + LIST_END, re.S | re.M),
+    "Agent": re.compile(r"^Available agent types for the Agent tool:\n.*?" + LIST_END, re.S | re.M),
+}
+
+
+def strip_lists(text, tool_names):
+    """(text, n): text without the lists of tools not in tool_names (None: keep every list)."""
+    n = 0
+    if tool_names is not None:
+        for tool, rx in LISTS.items():
+            if tool not in tool_names:
+                text, k = rx.subn("", text)
+                n += k
+    return text, n
+
+
 def strip_context(text):
     """Return (text, n_env, n_hooks) with the Environment section and SessionStart hook output removed."""
     text, n_hooks = HOOKS_RE.subn("", text)
@@ -29,7 +53,7 @@ def strip_context(text):
     return text, n_env, n_hooks + n_auto
 
 
-def strip_context_message(m, stats):
+def strip_context_message(m, stats, tool_names=None):
     """m with strip_context() applied to its text blocks if it is a system-role message; counts into stats.
 
     A block the cut leaves empty is dropped (an empty text block is a 400, "cache_control cannot be set for
@@ -42,9 +66,11 @@ def strip_context_message(m, stats):
     for b in [{"type": "text", "text": c}] if isinstance(c, str) else c:
         if isinstance(b, dict) and b.get("type") == "text":
             t, n_env, n_hooks = strip_context(b.get("text", ""))
+            t, n_lists = strip_lists(t, tool_names)
             stats["env"] += n_env
             stats["hooks"] += n_hooks
-            if (n_env or n_hooks) and not t.strip():
+            stats["lists"] = stats.get("lists", 0) + n_lists
+            if (n_env or n_hooks or n_lists) and not t.strip():
                 if "cache_control" in b and nc and isinstance(nc[-1], dict) and "cache_control" not in nc[-1]:
                     nc[-1] = {**nc[-1], "cache_control": b["cache_control"]}
                 continue

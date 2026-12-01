@@ -113,7 +113,8 @@ class H(BaseHTTPRequestHandler):
         if self.command == "POST" and self.path.split("?")[0].endswith("/v1/messages") and data:
             try:
                 body = json.loads(data)
-                body["messages"], st = strip_messages(body.get("messages", []))
+                names = {t.get("name") for t in body["tools"] if isinstance(t, dict)} if "tools" in body else None
+                body["messages"], st = strip_messages(body.get("messages", []), tool_names=names)
                 if "tools" in body:
                     unmatched = []
                     body["tools"], tst = strip_tools(body["tools"], unmatched)

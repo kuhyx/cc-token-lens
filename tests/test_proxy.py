@@ -72,6 +72,23 @@ class Strip(unittest.TestCase):
         out, _ = self.p.strip_messages([user, {"role": "system", "content": "While auto mode is active:\nx\n"}])
         self.assertEqual(out, [user])
 
+    def test_lists_of_missing_tools_cut(self):
+        # A session started with Skill/Agent, resumed without them, kept sending both lists (~9k tokens).
+        deferred = "The following deferred tools are now available via ToolSearch:\nLSP\n\n"
+        agents = ("Available agent types for the Agent tool:\n- Explore: search\n- x: y\n\nExamples:\n\n<example>\n"
+                  "a\n</example> (Tools: All tools)\n\nWhen you launch multiple agents, send them in one message.\n\n")
+        skills = "The following skills are available for use with the Skill tool:\n\n- a: b\n- c: d\n\n"
+        plan = "## Exited Plan Mode\n\nYou have exited plan mode.\n"
+        user = {"role": "user", "content": [{"type": "text", "text": "hi"}]}
+        msg = {"role": "system", "content": [{"type": "text", "text": deferred + agents + skills + plan}]}
+        out, st = self.p.strip_messages([user, msg], tool_names={"Bash", "Read"})
+        self.assertEqual(out[1]["content"][0]["text"], deferred + plan)
+        self.assertEqual(st["lists"], 2)
+        out, st = self.p.strip_messages([user, msg], tool_names={"Bash", "Skill"})
+        self.assertEqual(out[1]["content"][0]["text"], deferred + skills + plan, "Skill present: its list stays")
+        out, st = self.p.strip_messages([user, msg])
+        self.assertEqual((out[1], st["lists"]), (msg, 0), "no tool names: nothing cut")
+
     def test_email_removed(self):
         msgs = [{"role": "user", "content": [{"type": "text", "text": EMAIL_TEXT}, {"type": "text", "text": "hi"}]}]
         out, st = self.p.strip_messages(msgs)

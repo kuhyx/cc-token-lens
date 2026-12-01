@@ -24,13 +24,15 @@ class SegmentsMixin:
         if sfn and system is not None:  # proxy swapped the identity line -> show it as sent
             system, _ = sfn(system)
         tools = shape.get("tools") or []
+        # a proxy that logs "lists" also cut the skills/agent lists of tools the request lacked
+        names = {t.get("name") for t in tools} if req.proxy and "lists" in req.proxy else None
         tfn = _proxy_strip_tools_fn() if req.proxy and ("tools" in req.proxy or "text" in req.proxy) else None
         if tfn:  # logged by a proxy that also rewrites tools -> show them as sent
             tools, _ = tfn(tools)
         msgs = self.messages_for(rid) or []
         fn = _proxy_strip_fn() if req.proxy else None
         if fn:  # same function, same inputs as the proxy -> same messages as on the wire
-            msgs, _ = fn(msgs, keep_email=not req.proxy.get("email"))
+            msgs, _ = fn(msgs, keep_email=not req.proxy.get("email"), tool_names=names)
         return system, tools, msgs
 
     def segments(self, rid):
