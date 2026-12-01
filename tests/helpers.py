@@ -22,8 +22,9 @@ def fake_home():
     home = tempfile.mkdtemp(prefix="cctl-home-")
     env = dict(os.environ, HOME=home, USERPROFILE=home, XDG_CONFIG_HOME=os.path.join(home, ".config"),
                XDG_CACHE_HOME=os.path.join(home, ".cache"), APPDATA=os.path.join(home, "AppData", "Roaming"),
-               SHELL="/bin/bash")
-    for k in ("CC_STRIP_PORT", "CC_STRIP_CERT_DIR", "NOTIFY_SOCKET", "WATCHDOG_USEC"):
+               SHELL="/bin/bash", CC_STRIP_HANDOFF_WAIT="0")
+    for k in ("CC_STRIP_PORT", "CC_STRIP_CERT_DIR", "NOTIFY_SOCKET", "WATCHDOG_USEC", "CLAUDECODE",
+              "ANTHROPIC_BASE_URL"):
         env.pop(k, None)
     return home, env
 

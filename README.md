@@ -114,6 +114,12 @@ Anything you changed afterwards is kept and reported. If your shell profile alre
 defines its own `claude` function, the setup leaves it alone and tells you which flags
 to add.
 
+Claude Code sessions that are already running keep sending through the proxy after
+`ANTHROPIC_BASE_URL` is deleted. Running sessions pick up a changed value, so before the
+proxy stops, `uninstall` points them at your shell's `ANTHROPIC_BASE_URL`, or at Anthropic if
+you have none. Then it removes the key, so new sessions follow your shell again.
+`uninstall` refuses to run from inside Claude Code; run it from a plain terminal.
+
 ## Development
 
 ```sh
