@@ -64,6 +64,10 @@ REMOVE_PROMPT_STRINGS = [
 # Every session reads this list, release-pipeline runs too, so it keeps the tools those use:
 # Agent, ListAgents, SendMessage, Skill, ToolSearch, Write, TaskStop, Monitor, ReportFindings,
 # WebFetch, WebSearch, ReadMcpResourceTool (from the pipeline's streams, 2026-12-01).
+# Interactive sessions only (the `claude` wrapper): the pipeline uses these, you don't need them by hand.
+# A skill you type as /name still loads; the model just can't pick one by itself or start subagents.
+INTERACTIVE_DENY = "--disallowedTools=Skill,Agent,ListAgents,ReportFindings"
+
 DENY_TOOLS = [
     "Workflow",
     "ScheduleWakeup",
@@ -115,7 +119,7 @@ COMPONENTS = {
     "wrapper": {
         "summary": "`claude` shell function: proxy check + empty system prompt + --strict-mcp-config",
         "system_prompt": "",  # contents of ~/.claude/min-system-prompt.txt
-        "flags": ["--system-prompt-file", "{min_prompt}", "--strict-mcp-config"],
+        "flags": ["--system-prompt-file", "{min_prompt}", "--strict-mcp-config", INTERACTIVE_DENY],
     },
     "lean": {
         "summary": "settings that keep optional features out of every request",

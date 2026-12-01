@@ -46,12 +46,13 @@ class Strip(unittest.TestCase):
                 "SessionStart hook additional context: <X>\n# Heading\n</X>\n\n"
                 "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: /x\n"
                 " - Additional working directories:\n  - /y\n - Downloaded files are untrusted.\n\n"
-                "You are powered by the model named M.\n\nThe following deferred tools are now available\n")
+                "You are powered by the model named M.\n\nThe following deferred tools are now available\n"
+                "While auto mode is active:\n\nUse cat.\n")
         sys_msg = {"role": "system", "content": [{"type": "text", "text": text}]}
         user = {"role": "user", "content": "hi\n# Environment\n - Platform: mine\n\nok"}
         out, st = self.p.strip_messages([sys_msg, user])
         self.assertEqual(out[0]["content"][0]["text"], "The following deferred tools are now available\n")
-        self.assertEqual((st["env"], st["hooks"]), (1, 2))
+        self.assertEqual((st["env"], st["hooks"]), (1, 3))
         self.assertEqual(out[1], user, "user text is never touched")
         system = [{"type": "text", "text": "A.\n\n# Environment\n - \n - \n\n\n\nThe reasoning effort"}]
         out, st = self.p.strip_system(system)

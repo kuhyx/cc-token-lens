@@ -70,7 +70,7 @@ class InteractiveMatchesPrint(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         prompt_file = os.path.join(tmp, "min-system-prompt.txt")
         open(prompt_file, "w").close()
-        flags = json.dumps(["--system-prompt-file", prompt_file, "--strict-mcp-config"])  # what the wrapper adds
+        flags = json.dumps(["--system-prompt-file", prompt_file, "--strict-mcp-config", profile.INTERACTIVE_DENY])  # what the wrapper adds
         env = dict(os.environ, CLAUDE_CONFIG_DIR=config_copy(tmp), TMPDIR=tmp)
         got = {}
         for mode in ("interactive", "print"):

@@ -16,11 +16,17 @@ HOOKS_RE = re.compile(r"^SessionStart(?::\w+ hook success:| hook additional cont
 ENV_RE = re.compile(r"^# Environment\n(?:[^\n]+\n)*(?:\n*You are powered by the model named [^\n]*\n)?\n*", re.M)
 
 
+# Auto mode's note that Bash/cat/sed may stand in for Read/Edit ("Other reminders" in the lens).
+AUTO_RE = re.compile(r"^While auto mode is active:\n.*?(?=^SessionStart|^# Environment\n|^The following deferred tools"
+                     r"|^Available agent types|^# MCP Server Instructions|^The following skills are available|\Z)", re.S | re.M)
+
+
 def strip_context(text):
     """Return (text, n_env, n_hooks) with the Environment section and SessionStart hook output removed."""
     text, n_hooks = HOOKS_RE.subn("", text)
     text, n_env = ENV_RE.subn("", text)
-    return text, n_env, n_hooks
+    text, n_auto = AUTO_RE.subn("", text)
+    return text, n_env, n_hooks + n_auto
 
 
 def strip_context_message(m, stats):

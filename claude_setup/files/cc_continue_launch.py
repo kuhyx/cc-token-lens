@@ -121,7 +121,7 @@ def session_args(handoff: str, model: str | None) -> list[str]:
     if supports(binary, "--name"):
         args += ["--name", f"cont-{stem}"]
     if os.path.isfile(MIN_PROMPT):  # what the `claude` wrapper adds to interactive sessions
-        args += ["--system-prompt-file", MIN_PROMPT, "--strict-mcp-config"]
+        args += ["--system-prompt-file", MIN_PROMPT, "--strict-mcp-config", "--disallowedTools=Skill,Agent,ListAgents,ReportFindings"]
     return args
 
 

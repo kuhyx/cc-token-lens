@@ -27,7 +27,7 @@ const sse = (model) => {
 // `cc-token-lens setup install`, component "wrapper"). The capture runs
 // the bare binary, so it has to add them itself to see what a real session sends.
 const MIN_PROMPT = path.join(os.homedir(), ".claude/min-system-prompt.txt");
-const WRAPPER_FLAGS = fs.existsSync(MIN_PROMPT) ? ["--system-prompt-file", MIN_PROMPT, "--strict-mcp-config"] : [];
+const WRAPPER_FLAGS = fs.existsSync(MIN_PROMPT) ? ["--system-prompt-file", MIN_PROMPT, "--strict-mcp-config", "--disallowedTools=Skill,Agent,ListAgents,ReportFindings"] : [];
 
 /** The real Claude Code binary (never a shell function/alias of the same name):
  *  newest native-installer version, else the first `claude` on PATH. */

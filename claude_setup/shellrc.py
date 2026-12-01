@@ -31,7 +31,7 @@ def posix_block(with_proxy, port):
             "claude() {\n"
             f"  case \"${{1:-}}\" in\n    {subs}) command claude \"$@\"; return ;;\n  esac\n"
             f"{ensure}"
-            f"  command claude --system-prompt-file {_sq(_p(MIN_PROMPT))} --strict-mcp-config \"$@\"\n"
+            f"  command claude --system-prompt-file {_sq(_p(MIN_PROMPT))} --strict-mcp-config {_sq(profile.INTERACTIVE_DENY)} \"$@\"\n"
             "}\n"
             f"{END}\n")
 
@@ -51,7 +51,7 @@ def ps_block(with_proxy, port):
             f"  $sub = @({subs})\n"
             "  if ($args.Count -gt 0 -and $sub -contains $args[0]) { & $exe.Source @args; return }\n"
             f"{ensure}"
-            f"  & $exe.Source --system-prompt-file {_psq(MIN_PROMPT)} --strict-mcp-config @args\n"
+            f"  & $exe.Source --system-prompt-file {_psq(MIN_PROMPT)} --strict-mcp-config {_psq(profile.INTERACTIVE_DENY)} @args\n"
             "}\n"
             f"{END}\n")
 
