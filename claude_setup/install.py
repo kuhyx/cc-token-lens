@@ -23,7 +23,7 @@ import time
 from . import profile, refguard, service
 
 from .common import (BACKUP, BEGIN, CLAUDE, CLAUDE_JSON, CONTINUE_FILES, CTL, CTL_MODULES, END, FILES, GUARD, HOME, HOOK,
-    LOG, MIN_PROMPT, PROXY, PROXY_MODULES, SCRIPTS, SETTINGS, TRUST, _get, _load_json, _p, _python, _read,
+    LOG, MIN_PROMPT, WRAPPER_FLAGS, PROXY, PROXY_MODULES, SCRIPTS, SETTINGS, TRUST, _get, _load_json, _p, _python, _read,
     _record_key, _save_json, _set, _write_file, load_manifest, replaces, save_manifest)
 from .common import MANIFEST  # (also lens_cli prints inst.MANIFEST)
 from .components import _ctl, _fill, _has_hook, _hook_script, resolve  # noqa: F401
@@ -53,6 +53,7 @@ def describe(comps, port):
             lines.append(f"      autostart: {service.path_for(k) if k else 'none (started on demand by the wrapper)'}")
         if c == "wrapper":
             lines.append(f"      file: {MIN_PROMPT} (empty system prompt)")
+            lines.append(f"      file: {WRAPPER_FLAGS} ({' '.join(_fill(f, port) for f in spec['flags'])})")
             for p, _k in rc_targets():
                 lines.append(f"      shell function `claude` in {p}")
         if c == "guard":
@@ -74,7 +75,7 @@ def _planned_files(comps, link, k):
             if k:
                 out.append((service.path_for(k), None, False))
         if c == "wrapper":
-            out.append((MIN_PROMPT, None, False))
+            out += [(MIN_PROMPT, None, False), (WRAPPER_FLAGS, None, False)]
         if c == "guard":
             out.append((GUARD, os.path.join(FILES, "cc_guard.py"), link))
         if c == "continue":
@@ -198,6 +199,7 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
             log(f"  cc_strip_proxy answers on https://127.0.0.1:{port}")
         if c == "wrapper":
             _write_file(m, MIN_PROMPT, content=spec["system_prompt"])
+            _write_file(m, WRAPPER_FLAGS, content="".join(_fill(f, port) + "\n" for f in spec["flags"]))
         if c == "guard":
             _write_file(m, GUARD, src=os.path.join(FILES, "cc_guard.py"), link=link, mode=0o755)
         if c == "continue":
@@ -237,7 +239,7 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
                 log(f"  `claude` wrapper in {path} (open a new terminal to use it)")
             else:
                 problems.append(f"{path} already defines its own `claude` function; not changed. "
-                                f"Add these flags to it: --system-prompt-file {MIN_PROMPT} --strict-mcp-config")
+                                f"Make it pass the flags in {WRAPPER_FLAGS} (one per line) to claude")
 
     if settings != settings0 or not os.path.exists(SETTINGS):  # unchanged: no write, no backup
         if os.path.exists(SETTINGS):

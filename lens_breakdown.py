@@ -12,15 +12,31 @@ class SegmentsMixin:
     """Session.segments(): split one request into the parts the breakdown shows."""
 
     # ---- segmentation -----------------------------------------------------
-    def segments(self, rid):
+    def wire_body(self, rid):
+        """(system, tools, messages) of request rid as they left the machine: the transcript's
+        copy, with cc_strip_proxy's changes re-applied when its log says it changed this request.
+        system is None when the request's shape isn't in the transcript."""
         req = self.requests[rid]
-        segs: list[Segment] = []
         shape = self.shape_for(req) or {}
         system = shape.get("system")
         req.proxy = proxy_stats(req.response_id)
         sfn = _proxy_strip_system_fn() if req.proxy and req.proxy.get("identity") else None
         if sfn and system is not None:  # proxy swapped the identity line -> show it as sent
             system, _ = sfn(system)
+        tools = shape.get("tools") or []
+        tfn = _proxy_strip_tools_fn() if req.proxy and ("tools" in req.proxy or "text" in req.proxy) else None
+        if tfn:  # logged by a proxy that also rewrites tools -> show them as sent
+            tools, _ = tfn(tools)
+        msgs = self.messages_for(rid) or []
+        fn = _proxy_strip_fn() if req.proxy else None
+        if fn:  # same function, same inputs as the proxy -> same messages as on the wire
+            msgs, _ = fn(msgs, keep_email=not req.proxy.get("email"))
+        return system, tools, msgs
+
+    def segments(self, rid):
+        req = self.requests[rid]
+        segs: list[Segment] = []
+        system, tools, msgs = self.wire_body(rid)
         if system is None:
             segs.append(Segment("Missing", "System prompt + tools", "[shape not found]"))
         else:
@@ -36,10 +52,6 @@ class SegmentsMixin:
                     continue
                 for title, part in split_headings(txt):
                     segs.append(Segment("System prompt", f"Block {i}: {title}", part))
-        tools = shape.get("tools") or []
-        tfn = _proxy_strip_tools_fn() if req.proxy and ("tools" in req.proxy or "text" in req.proxy) else None
-        if tfn:  # logged by a proxy that also rewrites tools -> show them as sent
-            tools, _ = tfn(tools)
         for tool in tools:
             name = tool.get("name", "?")
             txt = json.dumps(tool, ensure_ascii=False, indent=1)
@@ -50,10 +62,6 @@ class SegmentsMixin:
                 segs.append(s)
             else:
                 segs.append(Segment(f"Tool definition: {name}", f"{name} (definition)", txt))
-        msgs = self.messages_for(rid) or []
-        fn =_proxy_strip_fn() if req.proxy else None
-        if fn:  # same function, same inputs as the proxy -> same messages as on the wire
-            msgs, _ = fn(msgs, keep_email=not req.proxy.get("email"))
         for idx, m in enumerate(msgs):
             segs.extend(self._msg_segments(idx, m))
         for s in segs:

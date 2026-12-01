@@ -74,6 +74,8 @@ GUARD = os.path.join(SCRIPTS, "cc_guard.py")
 
 MIN_PROMPT = os.path.join(CLAUDE, "min-system-prompt.txt")
 
+WRAPPER_FLAGS = os.path.join(CLAUDE, "wrapper-flags")  # one flag per line, read per call (shellrc.py)
+
 
 TRUST = os.path.join(CLAUDE, "cc_strip_proxy", "trust.pem")
 

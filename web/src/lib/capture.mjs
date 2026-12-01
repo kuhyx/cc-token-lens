@@ -25,9 +25,11 @@ const sse = (model) => {
 
 // The flags the `claude` shell wrapper adds to every session (installed by
 // `cc-token-lens setup install`, component "wrapper"). The capture runs
-// the bare binary, so it has to add them itself to see what a real session sends.
-const MIN_PROMPT = path.join(os.homedir(), ".claude/min-system-prompt.txt");
-const WRAPPER_FLAGS = fs.existsSync(MIN_PROMPT) ? ["--system-prompt-file", MIN_PROMPT, "--strict-mcp-config", "--disallowedTools=Skill,Agent,ListAgents,ReportFindings"] : [];
+// the bare binary, so it adds them itself: from the file the wrapper reads on every call.
+const FLAGS_FILE = path.join(os.homedir(), ".claude", "wrapper-flags");
+export function wrapperFlags() {
+  try { return fs.readFileSync(FLAGS_FILE, "utf8").split(/\r?\n/).filter(Boolean); } catch { return []; }
+}
 
 /** The real Claude Code binary (never a shell function/alias of the same name):
  *  newest native-installer version, else the first `claude` on PATH. */
@@ -138,7 +140,7 @@ export function cleanupProbe(sid, startedAt) {
 }
 
 /** Returns {main, all:[{path, body, headers}], mode, version} */
-export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, extraSettings = {}, flags = WRAPPER_FLAGS }) {
+export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, extraSettings = {}, flags = wrapperFlags(), extraFlags = [] }) {
   // No pseudo-terminal available (Windows, or a Linux without util-linux): print mode.
   // It sends almost the same request; the UI shows which mode was used.
   if (mode !== "print" && !hasScript()) mode = "print";
@@ -220,7 +222,7 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       // it, so the fake API URL goes there too, or the dry run would spend tokens.
       // extraSettings: e.g. {sandbox: {enabled: true}} to see what a variant setup sends
       const pin = ["--settings", JSON.stringify({ ...extraSettings, env: { ...(extraSettings.env || {}), ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL } })];
-      pin.push("--session-id", sid, ...flags);
+      pin.push("--session-id", sid, ...flags, ...extraFlags);
       const args = mode === "print" ? ["-p", "--no-session-persistence", ...pin, prompt] : [...pin, prompt];
       if (mode === "print") {
         child = spawnBin(bin, args, { cwd, env, detached: !WIN, stdio: ["ignore", "ignore", "pipe"] });

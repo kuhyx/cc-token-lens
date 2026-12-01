@@ -119,6 +119,8 @@ COMPONENTS = {
     "wrapper": {
         "summary": "`claude` shell function: proxy check + empty system prompt + --strict-mcp-config",
         "system_prompt": "",  # contents of ~/.claude/min-system-prompt.txt
+        # written to ~/.claude/wrapper-flags, which the shell function, the lens's dry-run
+        # capture and the continue launcher all read: change them here, then re-run install
         "flags": ["--system-prompt-file", "{min_prompt}", "--strict-mcp-config", INTERACTIVE_DENY],
     },
     "lean": {

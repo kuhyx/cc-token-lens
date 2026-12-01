@@ -81,8 +81,11 @@ class SetupRoundTrip(unittest.TestCase):
         with open(self.rc) as f:
             rc = f.read()
         self.assertTrue(rc.startswith(USER_RC))
-        self.assertIn("--strict-mcp-config", rc)
+        self.assertIn(".claude/wrapper-flags", rc)
         self.assertTrue(os.path.isfile(os.path.join(self.home, ".claude", "min-system-prompt.txt")))
+        with open(os.path.join(self.home, ".claude", "wrapper-flags")) as f:
+            flags = f.read().splitlines()
+        self.assertEqual(flags[2:], ["--strict-mcp-config", profile.INTERACTIVE_DENY])
         self.assertTrue(self.health(), "proxy not answering after install")
 
         st = run([LENS, "setup", "status", "--port", str(self.port)], self.env)
@@ -99,7 +102,7 @@ class SetupRoundTrip(unittest.TestCase):
         for p in ("scripts/cc_strip_proxy.py", "scripts/cc_strip_ctl.py", "hooks/cc_strip_pending.py",
                   "scripts/cc_strip_context.py", "scripts/cc_strip_rules.py", "scripts/cc_strip_specs.py", "scripts/cc_strip_tls.py",
                   "scripts/cc_strip_doctor.py",
-                  "min-system-prompt.txt", "scripts/cc_continue_gate.py", "scripts/cc_continue_handoff.py",
+                  "min-system-prompt.txt", "wrapper-flags", "scripts/cc_continue_gate.py", "scripts/cc_continue_handoff.py",
                   "scripts/cc_continue_launch.py", "scripts/cc_continue_linux.py", "scripts/cc_guard.py"):
             self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", p)), p)
         for _ in range(50):

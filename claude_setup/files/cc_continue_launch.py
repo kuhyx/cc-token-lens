@@ -50,7 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # cc_continue_linux.py
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.path.join(HOME, ".claude")
-MIN_PROMPT = os.path.join(CLAUDE_DIR, "min-system-prompt.txt")
+WRAPPER_FLAGS = os.path.join(CLAUDE_DIR, "wrapper-flags")  # what the `claude` wrapper adds, one per line
 CTL = os.path.join(CLAUDE_DIR, "scripts", "cc_strip_ctl.py")
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
@@ -120,8 +120,11 @@ def session_args(handoff: str, model: str | None) -> list[str]:
     stem = os.path.splitext(os.path.basename(handoff))[0]
     if supports(binary, "--name"):
         args += ["--name", f"cont-{stem}"]
-    if os.path.isfile(MIN_PROMPT):  # what the `claude` wrapper adds to interactive sessions
-        args += ["--system-prompt-file", MIN_PROMPT, "--strict-mcp-config", "--disallowedTools=Skill,Agent,ListAgents,ReportFindings"]
+    try:
+        with open(WRAPPER_FLAGS, encoding="utf-8") as f:
+            args += [line for line in f.read().splitlines() if line]
+    except OSError:
+        pass
     return args
 
 

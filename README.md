@@ -26,7 +26,7 @@ request smaller. Each component can be picked on its own:
 |---|---|
 | `proxy` | `cc_strip_proxy`: a TLS proxy on `127.0.0.1:47823`, between Claude Code and `api.anthropic.com`. It removes the `# Environment` block and your `userEmail` from requests, drops the `EndConversation` tool, and sends shorter wording for the Bash/Read/Edit tool descriptions. It makes its own localhost-only certificate, which only Claude Code trusts (`NODE_EXTRA_CA_CERTS`; nothing goes into the system trust store). It starts at login via systemd (Linux), launchd (macOS) or the Startup folder (Windows). It also adds a hook that tells you when a Claude Code update brings tool text the proxy can't shorten yet. |
 | `prompts` | removes built-in prompt sentences (`CLAUDE_CODE_REMOVE_PROMPT_STRINGS`), the git instructions, the attribution header and automatic CLAUDE.md loading |
-| `wrapper` | adds a `claude` shell function (bash/zsh, PowerShell). It makes sure the proxy is running, then starts every interactive session with an empty `--system-prompt-file` and `--strict-mcp-config` |
+| `wrapper` | adds a `claude` shell function (bash/zsh, PowerShell). It makes sure the proxy is running, then starts every session with the flags in `~/.claude/wrapper-flags`: an empty `--system-prompt-file`, `--strict-mcp-config` and `--disallowedTools=Skill,Agent,ListAgents,ReportFindings`. It reads that file on every call, so a changed list reaches open terminals too, and the lens's dry run reads the same file |
 | `lean` | turns off optional features that add to every request: bundled skills, auto memory, claude.ai connector/plugin/skill sync, advisor tool, artifacts, away summaries, Claude in Chrome by default |
 | `deny` | adds `permissions.deny` for 24 tools that neither interactive sessions nor release-pipeline runs use (cron, plan mode, worktrees, notebooks, MCP resource listing…), plus the `claude-code-guide` subagent that only interactive sessions list, so their definitions aren't sent. With the profile, an interactive session sends no more than `claude -p` (`CCTL_PARITY=1` test). Every session gets the same list: `--skip deny` turns it off |
 | `guard` | a PreToolUse + PostToolUse hook that prints nothing unless a rule fires, so normal requests carry no extra tokens. It **denies** a Read without `limit` of a file over 300 lines / 24 KB, or of a session transcript (`*.jsonl`) or persisted tool output over 8 KB, and says how to read a slice instead (passing `limit` always reads). It **notes**, once per file per session, a heredoc that rewrote an existing file to change under half its lines (Edit is cheaper), and an Edit or heredoc that grew a file past **250 lines / 16000 chars**. It also sets `bashOutputMaxChars` to 8000: longer Bash output is saved to a file and Claude gets a preview plus the path. Off: `CC_GUARD=0`; size note only: `CC_GUARD_SIZE=0`; limits: `CC_GUARD_READ_LINES`, `CC_GUARD_READ_BYTES`, `CC_GUARD_QUERY_BYTES`, `CC_GUARD_MAX_LINES`, `CC_GUARD_MAX_CHARS` |
@@ -126,7 +126,13 @@ you have none. Then it removes the key, so new sessions follow your shell again.
 ```sh
 python -m unittest discover -s tests -v   # stdlib only; uses a throw-away HOME
 CCTL_PARITY=1 python -m unittest tests.test_parity   # needs Claude Code + node; no tokens
+python tests/wire_parity.py                          # real Haiku sessions: a few tokens
 ```
+
+`wire_parity.py` checks that the lens shows what really leaves the machine. It starts a real
+session in each mode through your `claude` wrapper and a private copy of cc_strip_proxy that
+saves every body it forwards. It then compares those bodies with the dry run and with the
+session view rebuilt from the transcript. Exit status 0 means all four are identical.
 
 `test_parity` checks that, with the setup's profile, an interactive session and `claude -p`
 send the same request after the proxy's rewrites (it needs the `deny` component: without

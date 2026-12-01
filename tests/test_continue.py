@@ -153,13 +153,16 @@ class Continue(unittest.TestCase):
         self.assertEqual(run(["-c", code, FILES, tr2], self.env).stdout.strip(), "1")
 
     def test_launcher_dry_run_adds_wrapper_flags(self):
-        mp = os.path.join(self.home, ".claude", "min-system-prompt.txt")
-        os.makedirs(os.path.dirname(mp), exist_ok=True)
-        open(mp, "w").close()
+        wf = os.path.join(self.home, ".claude", "wrapper-flags")
+        os.makedirs(os.path.dirname(wf), exist_ok=True)
+        with open(wf, "w") as f:
+            f.write("--system-prompt-file\n/p/min prompt.txt\n--strict-mcp-config\n\n--disallowedTools=Skill\n")
         self.env.pop("CC_CONTINUE_ROUTE")
         r = run([LAUNCH, os.path.join(self.home, "h.md"), self.work, "--dry-run"], self.env)
         d = json.loads(r.stdout)
-        self.assertIn("--strict-mcp-config", d["argv"])
+        i = d["argv"].index("--system-prompt-file")
+        self.assertEqual(d["argv"][i:i + 4], ["--system-prompt-file", "/p/min prompt.txt", "--strict-mcp-config",
+                                              "--disallowedTools=Skill"])
         self.assertIn("--name", d["argv"])
         self.assertEqual(d["detail"][-1], "headless")
 

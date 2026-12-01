@@ -7,7 +7,7 @@ import subprocess
 import sys
 from . import profile
 
-from .common import BEGIN, CTL, END, HOME, MIN_PROMPT, WINDOWS, _p, _python, _read
+from .common import BEGIN, CTL, END, HOME, WINDOWS, WRAPPER_FLAGS, _p, _python, _read
 
 
 # --------------------------------------------------------------------------
@@ -27,11 +27,17 @@ def posix_block(with_proxy, port):
     ensure = f"  {port_env}{_sq(_p(_python()))} -I {_sq(_p(CTL))} ensure || return 1\n" if with_proxy else ""
     return (f"{BEGIN}\n"
             "# Added by `cc-token-lens setup install`; `cc-token-lens setup uninstall` removes it.\n"
-            "# Every interactive session: cc_strip_proxy running, empty system prompt file, no global MCP servers.\n"
+            "# Every session: cc_strip_proxy running, then the flags in ~/.claude/wrapper-flags (empty system prompt file, no global MCP servers, ...).\n"
             "claude() {\n"
             f"  case \"${{1:-}}\" in\n    {subs}) command claude \"$@\"; return ;;\n  esac\n"
             f"{ensure}"
-            f"  command claude --system-prompt-file {_sq(_p(MIN_PROMPT))} --strict-mcp-config {_sq(profile.INTERACTIVE_DENY)} \"$@\"\n"
+            # the flags are read now, not baked in: a changed list reaches shells that are already open
+            f"  if [ -r {_sq(_p(WRAPPER_FLAGS))} ]; then\n"
+            "    local _n=$# _f\n"
+            f"    while IFS= read -r _f || [ -n \"$_f\" ]; do [ -z \"$_f\" ] || set -- \"$@\" \"$_f\"; done < {_sq(_p(WRAPPER_FLAGS))}\n"
+            "    while [ \"$_n\" -gt 0 ]; do set -- \"$@\" \"$1\"; shift; _n=$((_n - 1)); done\n"
+            "  fi\n"
+            "  command claude \"$@\"\n"
             "}\n"
             f"{END}\n")
 
@@ -51,7 +57,10 @@ def ps_block(with_proxy, port):
             f"  $sub = @({subs})\n"
             "  if ($args.Count -gt 0 -and $sub -contains $args[0]) { & $exe.Source @args; return }\n"
             f"{ensure}"
-            f"  & $exe.Source --system-prompt-file {_psq(MIN_PROMPT)} --strict-mcp-config {_psq(profile.INTERACTIVE_DENY)} @args\n"
+            # the flags are read now, not baked in: a changed list reaches shells that are already open
+            "  $flags = @()\n"
+            f"  if (Test-Path -LiteralPath {_psq(WRAPPER_FLAGS)}) {{ $flags = @(Get-Content -LiteralPath {_psq(WRAPPER_FLAGS)} | Where-Object {{ $_ -ne '' }}) }}\n"
+            "  & $exe.Source @flags @args\n"
             "}\n"
             f"{END}\n")
 
