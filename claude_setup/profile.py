@@ -97,6 +97,7 @@ DENY_TOOLS = [
     "SendToProjectContext",
     "WaitForMcpServers",
     "Monitor",
+    "SendFeedback",
 ]
 
 COMPONENTS = {
@@ -140,7 +141,7 @@ COMPONENTS = {
             "workflowKeywordTriggerEnabled": False,
             "awaySummaryEnabled": False,
         },
-        # ~/.claude.json (Claude Code's own state file)
+        # Claude Code's own state file (~/.claude/.config.json, else ~/.claude.json)
         "claude_json": {"claudeInChromeDefaultEnabled": False},
     },
     "deny": {

@@ -105,6 +105,23 @@ class SetupRoundTrip(unittest.TestCase):
             time.sleep(0.1)
         self.assertFalse(self.health(), "proxy still answering after uninstall")
 
+    def test_lean_writes_the_config_file_claude_code_reads(self):
+        os.remove(os.path.join(self.home, ".claude.json"))
+        cfg = os.path.join(self.home, ".claude", ".config.json")
+        with open(cfg, "w") as f:
+            json.dump({"numStartups": 3, "claudeInChromeDefaultEnabled": True}, f)
+        os.chmod(cfg, 0o444)
+        r = run([LENS, "setup", "install", "--yes", "--only", "lean"], self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(cfg) as f:
+            self.assertEqual(json.load(f), {"numStartups": 3, "claudeInChromeDefaultEnabled": False})
+        self.assertEqual(os.stat(cfg).st_mode & 0o777, 0o444)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".claude.json")))
+        r = run([LENS, "setup", "uninstall"], self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(cfg) as f:
+            self.assertEqual(json.load(f), {"numStartups": 3, "claudeInChromeDefaultEnabled": True})
+
     def test_user_edit_survives_uninstall(self):
         run([LENS, "setup", "install", "--yes", "--no-service", "--only", "lean", "--port", str(self.port)], self.env)
         with open(self.settings) as f:

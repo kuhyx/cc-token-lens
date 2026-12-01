@@ -24,7 +24,18 @@ CLAUDE = os.path.join(HOME, ".claude")
 SETTINGS = os.path.join(CLAUDE, "settings.json")
 
 
-CLAUDE_JSON = os.path.join(HOME, ".claude.json")
+def _state_file():
+    """Claude Code's state file, picked like Claude Code picks it: ~/.claude/.config.json
+    when that is a file that isn't empty or is writable, else the legacy ~/.claude.json."""
+    cfg = os.path.join(CLAUDE, ".config.json")
+    try:
+        st = os.stat(cfg)
+    except OSError:
+        return os.path.join(HOME, ".claude.json")
+    return cfg if os.path.isfile(cfg) and (st.st_size > 0 or st.st_mode & 0o222) else os.path.join(HOME, ".claude.json")
+
+
+CLAUDE_JSON = _state_file()
 
 
 STATE = os.path.join(CLAUDE, "cc-token-lens")
@@ -109,6 +120,8 @@ def _save_json(path, data, indent=2):
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, indent=indent, ensure_ascii=False)
         f.write("\n")
+    if os.path.exists(path):  # keep the file's mode (Claude Code keeps .config.json read-only)
+        os.chmod(tmp, os.stat(path).st_mode & 0o777)
     os.replace(tmp, path)
 
 

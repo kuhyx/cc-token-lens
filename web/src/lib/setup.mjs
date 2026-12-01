@@ -41,11 +41,19 @@ function ancestors(cwd) {
   return out;
 }
 
-// ~/.claude.json changes on every start (counters, stats); hash only the keys
+// Claude Code's state file, picked as Claude Code picks it: ~/.claude/.config.json
+// when it is a file that isn't empty or is writable, else the legacy ~/.claude.json.
+function stateFile() {
+  const cfg = path.join(CL, ".config.json");
+  try { const st = fs.statSync(cfg); if (st.isFile() && (st.size > 0 || (st.mode & 0o222))) return cfg; } catch {}
+  return path.join(HOME, ".claude.json");
+}
+
+// The state file changes on every start (counters, stats); hash only the keys
 // that change the request: MCP servers and per-project MCP/trust/include flags.
 function globalConfigSig(dirs) {
   let j;
-  try { j = JSON.parse(fs.readFileSync(path.join(HOME, ".claude.json"), "utf8")); } catch { return "-"; }
+  try { j = JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { return "-"; }
   const keep = { mcpServers: j.mcpServers, claudeInChromeDefaultEnabled: j.claudeInChromeDefaultEnabled, projects: {} };
   for (const d of dirs) {
     const p = j.projects?.[d];
@@ -80,7 +88,7 @@ export function setupEntries(cwd) {
       if (fs.existsSync(p)) walk(p, m);
     }
   }
-  m.set("~/.claude.json (mcp/trust keys)", globalConfigSig(dirs));
+  m.set("Claude Code state file (mcp/trust keys)", globalConfigSig(dirs));
   return m;
 }
 

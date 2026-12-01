@@ -138,7 +138,7 @@ export function cleanupProbe(sid, startedAt) {
 }
 
 /** Returns {main, all:[{path, body, headers}], mode, version} */
-export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, extraSettings = {} }) {
+export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, extraSettings = {}, flags = WRAPPER_FLAGS }) {
   // No pseudo-terminal available (Windows, or a Linux without util-linux): print mode.
   // It sends almost the same request; the UI shows which mode was used.
   if (mode !== "print" && !hasScript()) mode = "print";
@@ -220,7 +220,7 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       // it, so the fake API URL goes there too, or the dry run would spend tokens.
       // extraSettings: e.g. {sandbox: {enabled: true}} to see what a variant setup sends
       const pin = ["--settings", JSON.stringify({ ...extraSettings, env: { ...(extraSettings.env || {}), ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL } })];
-      pin.push("--session-id", sid, ...WRAPPER_FLAGS);
+      pin.push("--session-id", sid, ...flags);
       const args = mode === "print" ? ["-p", "--no-session-persistence", ...pin, prompt] : [...pin, prompt];
       if (mode === "print") {
         child = spawnBin(bin, args, { cwd, env, detached: !WIN, stdio: ["ignore", "ignore", "pipe"] });

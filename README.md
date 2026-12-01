@@ -28,7 +28,7 @@ request smaller. Each component can be picked on its own:
 | `prompts` | removes built-in prompt sentences (`CLAUDE_CODE_REMOVE_PROMPT_STRINGS`), the git instructions, the attribution header and automatic CLAUDE.md loading |
 | `wrapper` | adds a `claude` shell function (bash/zsh, PowerShell). It makes sure the proxy is running, then starts every interactive session with an empty `--system-prompt-file` and `--strict-mcp-config` |
 | `lean` | turns off optional features that add to every request: bundled skills, auto memory, claude.ai connector/plugin/skill sync, advisor tool, artifacts, away summaries, Claude in Chrome by default |
-| `deny` | adds `permissions.deny` for 35 tools we never use (among them **Write, Agent, WebFetch, WebSearch**), so their definitions aren't sent. Skip this one if you use those tools: `--skip deny` |
+| `deny` | adds `permissions.deny` for 36 tools we never use (among them **Write, Agent, WebFetch, WebSearch**), so their definitions aren't sent. Skip this one if you use those tools: `--skip deny` |
 | `guard` | a PreToolUse + PostToolUse hook that prints nothing unless a rule fires, so normal requests carry no extra tokens. It **denies** a Read without `limit` of a file over 300 lines / 24 KB, or of a session transcript (`*.jsonl`) or persisted tool output over 8 KB, and says how to read a slice instead (passing `limit` always reads). It **notes**, once per file per session, a heredoc that rewrote an existing file to change under half its lines (Edit is cheaper), and an Edit or heredoc that grew a file past **250 lines / 16000 chars**. It also sets `bashOutputMaxChars` to 8000: longer Bash output is saved to a file and Claude gets a preview plus the path. Off: `CC_GUARD=0`; size note only: `CC_GUARD_SIZE=0`; limits: `CC_GUARD_READ_LINES`, `CC_GUARD_READ_BYTES`, `CC_GUARD_QUERY_BYTES`, `CC_GUARD_MAX_LINES`, `CC_GUARD_MAX_CHARS` |
 | `continue` | a context cap: at **150k tokens** the session stops, and work continues in a fresh session **without spending a token** (details below) |
 
@@ -118,7 +118,12 @@ to add.
 
 ```sh
 python -m unittest discover -s tests -v   # stdlib only; uses a throw-away HOME
+CCTL_PARITY=1 python -m unittest tests.test_parity   # needs Claude Code + node; no tokens
 ```
+
+`test_parity` checks that, with the setup's profile, an interactive session and `claude -p`
+send the same request after the proxy's rewrites (it needs the `deny` component: without
+it interactive adds AskUserQuestion and words the Agent tool differently).
 
 The tests include a full `install` → `uninstall` round trip and a request sent through
 the real proxy to a fake TLS upstream. CI runs them on Ubuntu, macOS, Windows and an

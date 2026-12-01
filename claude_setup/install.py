@@ -23,7 +23,7 @@ import time
 from . import profile, refguard, service
 
 from .common import (BACKUP, BEGIN, CLAUDE, CLAUDE_JSON, CONTINUE_FILES, CTL, CTL_MODULES, END, FILES, GUARD, HOME, HOOK,
-    LOG, MIN_PROMPT, PROXY, PROXY_MODULES, SCRIPTS, SETTINGS, TRUST, _get, _load_json, _python, _read,
+    LOG, MIN_PROMPT, PROXY, PROXY_MODULES, SCRIPTS, SETTINGS, TRUST, _get, _load_json, _p, _python, _read,
     _record_key, _save_json, _set, _write_file, load_manifest, replaces, save_manifest)
 from .common import MANIFEST  # (also lens_cli prints inst.MANIFEST)
 from .components import _ctl, _fill, _has_hook, _hook_script, resolve  # noqa: F401
@@ -42,7 +42,7 @@ def describe(comps, port):
         for k, v in spec.get("settings", {}).items():
             lines.append(f"      settings.json {k} = {json.dumps(v)}")
         for k, v in spec.get("claude_json", {}).items():
-            lines.append(f"      ~/.claude.json {k} = {json.dumps(v)}")
+            lines.append(f"      {_p(CLAUDE_JSON)} {k} = {json.dumps(v)}")
         if "deny" in spec:
             lines.append(f"      settings.json permissions.deny += {', '.join(spec['deny'])}")
         for ev, cmd in spec.get("hooks", {}).items():
