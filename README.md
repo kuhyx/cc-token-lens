@@ -68,7 +68,8 @@ never opens a new session. A chain of automatic handoffs stops after 10
 
 ## Install
 
-You need **Python ≥ 3.9**. The web UI also needs **Node.js ≥ 22.23**; without Node,
+You need **Python ≥ 3.9**. The web UI also needs **Node.js ≥ 22.23.4**. If the `node`
+on PATH is older, the launcher uses the newest nvm-installed one that is new enough. Without Node,
 `cc-token-lens classic` gives you a Tk UI that needs Python only.
 
 ```sh
