@@ -92,7 +92,7 @@ class Doctor(unittest.TestCase):
     def test_flags_a_ctl_without_its_tls_module(self):
         d = os.path.join(self.home, "half")
         os.makedirs(d)
-        for n in ("cc_strip_proxy", "cc_strip_conf", "cc_strip_rules", "cc_strip_specs", "cc_strip_server",
+        for n in ("cc_strip_proxy", "cc_strip_conf", "cc_strip_context", "cc_strip_rules", "cc_strip_specs", "cc_strip_server",
                   "cc_strip_ctl"):
             shutil.copy(os.path.join(FILES, n + ".py"), d)
         r = self.doctor(proxy=os.path.join(d, "cc_strip_proxy.py"))
@@ -104,7 +104,7 @@ class Doctor(unittest.TestCase):
         # before the split, cc_strip_ctl.py held the cert code itself (no _tls); it still works
         d = os.path.join(self.home, "old")
         os.makedirs(d)
-        for n in ("cc_strip_proxy", "cc_strip_conf", "cc_strip_rules", "cc_strip_specs", "cc_strip_server"):
+        for n in ("cc_strip_proxy", "cc_strip_conf", "cc_strip_context", "cc_strip_rules", "cc_strip_specs", "cc_strip_server"):
             shutil.copy(os.path.join(FILES, n + ".py"), d)
         write(os.path.join(d, "cc_strip_ctl.py"), "def ensure_cert(d=None, log=print):\n    return False\n")
         r = self.doctor(proxy=os.path.join(d, "cc_strip_proxy.py"))
@@ -128,7 +128,7 @@ class Doctor(unittest.TestCase):
     def test_flags_a_proxy_that_cannot_load_cc_strip_ctl(self):
         d = os.path.join(self.home, "lonely")
         os.makedirs(d)
-        for n in ("cc_strip_proxy", "cc_strip_conf", "cc_strip_rules", "cc_strip_specs", "cc_strip_server"):
+        for n in ("cc_strip_proxy", "cc_strip_conf", "cc_strip_context", "cc_strip_rules", "cc_strip_specs", "cc_strip_server"):
             shutil.copy(os.path.join(FILES, n + ".py"), d)
         r = self.doctor(proxy=os.path.join(d, "cc_strip_proxy.py"))
         self.assertEqual(r.returncode, 1, r.stdout)
@@ -151,7 +151,7 @@ class ProxyWithoutCtl(unittest.TestCase):
         try:
             d = os.path.join(home, "scripts")
             os.makedirs(d)
-            for n in ("cc_strip_proxy", "cc_strip_conf", "cc_strip_rules", "cc_strip_specs", "cc_strip_server") + extra:
+            for n in ("cc_strip_proxy", "cc_strip_conf", "cc_strip_context", "cc_strip_rules", "cc_strip_specs", "cc_strip_server") + extra:
                 shutil.copy(os.path.join(FILES, n + ".py"), d)
             cert_dir = os.path.join(home, "certs")
             os.makedirs(cert_dir)

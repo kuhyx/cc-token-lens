@@ -30,7 +30,7 @@ minute of answering its health ping it sends RESTART_RESET=1: the restart backof
 at 1 s), a launchd agent on macOS, a Startup-folder entry on Windows, or on demand by
 `cc_strip_ctl.py ensure` (the `claude` wrapper). It creates/renews its cert through
 cc_strip_ctl.py on start and daily (a renewed cert is loaded without a restart).
-Code is split into cc_strip_{conf,rules,specs,server}.py next to this file.
+Code is split into cc_strip_{conf,context,rules,specs,server}.py next to this file.
 Reloads itself when any of them changes: the new code must pass a self-test in a separate
 interpreter (else the old code keeps running, error logged); then, once no request is in
 flight, it re-execs in place and hands its listening socket over, so no request is cut off
@@ -103,7 +103,7 @@ def _watchdog():
 
 SELF = os.path.abspath(__file__)
 # The proxy is this file plus these modules beside it; a change to any of them reloads it.
-MODULES = ("cc_strip_conf", "cc_strip_rules", "cc_strip_specs", "cc_strip_server")
+MODULES = ("cc_strip_conf", "cc_strip_context", "cc_strip_rules", "cc_strip_specs", "cc_strip_server")
 PARTS = [SELF] + [os.path.join(os.path.dirname(SELF), m + ".py") for m in MODULES]
 
 

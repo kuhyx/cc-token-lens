@@ -4,6 +4,7 @@ import copy
 import re
 
 from cc_strip_conf import KEEP_EMAIL
+from cc_strip_context import strip_context_message
 from cc_strip_specs import DROP, KEEP, TOOL_SPECS
 
 
@@ -40,12 +41,14 @@ def _strip_email(text):
 
 def strip_messages(messages, keep_email=KEEP_EMAIL):
     """Return (new_messages, stats). Does not modify the input."""
-    stats = {"env": 0, "email": 0}
+    stats = {"env": 0, "email": 0, "memory": 0}
     out = []
     for m in messages:
         if _is_env(m):
             stats["env"] += 1
             continue
+        c = m.get("content")
+        m = strip_context_message(m, stats)
         c = m.get("content")
         if not keep_email and isinstance(c, list):
             nc = []

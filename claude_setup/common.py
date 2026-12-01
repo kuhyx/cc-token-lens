@@ -53,7 +53,7 @@ SCRIPTS = os.path.join(CLAUDE, "scripts")
 PROXY = os.path.join(SCRIPTS, "cc_strip_proxy.py")
 
 
-PROXY_MODULES = ("cc_strip_conf.py", "cc_strip_rules.py", "cc_strip_specs.py", "cc_strip_server.py")
+PROXY_MODULES = ("cc_strip_conf.py", "cc_strip_context.py", "cc_strip_rules.py", "cc_strip_specs.py", "cc_strip_server.py")
 
 
 CTL = os.path.join(SCRIPTS, "cc_strip_ctl.py")
