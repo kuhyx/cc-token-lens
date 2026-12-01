@@ -19,7 +19,7 @@ export const CATS = {
 };
 
 // Tools that were considered for merging into one definition (see FIXED.separateTool)
-const MERGE_CANDIDATES = new Set(["Bash", "Read", "Edit"]);
+const MERGE_CANDIDATES = new Set(["Bash", "Read", "Edit", "Write"]);
 
 const PRETOK =/\s?[A-Za-z]+|\s?\d{1,3}|\s?[^\sA-Za-z\d]+|\s+/g;
 

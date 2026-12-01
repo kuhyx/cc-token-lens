@@ -69,13 +69,13 @@ export const FIXED = {
     badge: "kept separate",
     heading: "Why tools aren't merged into one definition.",
     why:
-      "Bash, Read and Edit (or Read and Edit alone) could be described as one tool, e.g. `File` with an `op` " +
-      "parameter, to drop the repeated schema wrapper. It isn't done because it saves almost nothing and " +
+      "Bash, Read, Edit and Write (or the file tools alone, or Edit and Write, which both take file_path) could " +
+      "be described as one tool, e.g. `File` with an `op` parameter, to drop the repeated schema wrapper. It isn't done because it saves almost nothing and " +
       "puts every tool call at risk.",
     proof: [
       "Claude Code runs a tool call by its name. A merged tool would only work if cc_strip_proxy translated " +
         "both ways on every request: hold back each streamed tool call until its arguments arrive (they decide " +
-        "Read vs Edit, but the name comes first), rename it back, and rewrite every earlier Read/Edit call in " +
+        "Read vs Edit vs Write, but the name comes first), rename it back, and rewrite every earlier Read/Edit/Write call in " +
         "the history, identically each time so the prompt cache still matches. A mistake there makes tool calls fail.",
       "Saving: each tool costs about 40 tokens just for existing (measured 2026-11-29 with count_tokens: " +
         "adding a tool with a one-word description and no parameters added 42 tokens, two added 84). A merged schema loses the per-tool `required` lists, so it needs an `op` parameter and text " +
@@ -85,7 +85,7 @@ export const FIXED = {
         "10% of the normal price, so the net saving per request rounds to zero.",
       "Tool names are used everywhere else: the model is trained on them, Claude Code's system prompt and the " +
         "shortened Bash text (\"View and edit files with Read/Edit\") name them, permission rules " +
-        "(Read(//home/…/**)), hooks matching Edit, the terminal display, and this lens are all keyed by tool name.",
+        "(Read(//home/…/**)), hooks matching Edit|Write, the terminal display, and this lens are all keyed by tool name.",
       "Shortening happens inside each tool instead: cc_strip_proxy's TOOL_SPECS keeps one entry per tool, so " +
         "when an update changes one tool's text only that piece is sent as it is and reported.",
     ],
