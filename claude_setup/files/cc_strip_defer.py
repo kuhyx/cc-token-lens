@@ -1,8 +1,9 @@
 """cc_strip_proxy: tools that cost tokens only once the model loads them (defer_loading + ToolSearch).
 
 Only in sessions started by the `claude` wrapper, recognised by WRAPPER_MARK, the text of the wrapper's
---system-prompt-file (strip_system takes the block out again, so it is never sent). Other sessions, such as
-the release pipeline's `claude -p` runs, see the same tools as before.
+--system-prompt-file (strip_system takes the block out again, so it is never sent). The release pipeline's turns
+pass that same file (its lean_session.py, since 2026-12-01), so they are wrapper sessions too. Sessions without it
+see the same tools as before.
 """
 
 import re
