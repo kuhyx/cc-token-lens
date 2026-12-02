@@ -44,6 +44,10 @@ WRITE_RE = re.compile(r"(?<![0-9>&])>(?!&)|\btee\b|\bsed\s+-i|\b(?:mv|cp|rm|mkdi
                       r"|\bgit\s+(?:commit|push|add|rm|mv|reset|checkout|merge|rebase|stash|apply)\b"
                       r"|\.write(?:_text|_bytes)?\(|open\([^)]*['\"][wa]")
 MAX_PENDING = 8_000      # interrupted tool input
+# The whole file stays under cc_guard's Read cap (CC_GUARD_READ_BYTES, 15000), so the fresh session reads it in one
+# call: the budgets above shrink by these scales till it fits, and past the last its middle is cut.
+MAX_BYTES = 14_000
+SCALES = (1.0, 0.7, 0.5, 0.35, 0.25, 0.15, 0.1, 0.05)
 NOISE = ("<local-command-caveat>", "<command-name>", "<local-command-stdout>",
          "operation blocked by hook", "Base directory for this skill:",
          "[Request interrupted by user")
@@ -136,6 +140,51 @@ def inherited_prompts(first_prompt: str) -> str:
 
 
 def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
+    """The handoff, always under MAX_BYTES: its budgets shrink till it fits, else its middle is cut."""
+    parts = collect(transcript, extra_prompt)
+    repo = git_state(cwd)
+    for scale in SCALES:
+        text = render(parts, transcript, cwd, repo, scale)
+        if fits(text):
+            return text
+    asks = parts["asks"]
+    for keep in range(len(asks) - 2, -1, -1):  # the first ask and the newest `keep` stay, those between go
+        text = render({**parts, "asks": thin(asks, keep)}, transcript, cwd, repo, SCALES[-1])
+        if fits(text):
+            return text
+    return squeeze(text)
+
+
+def thin(asks: list, keep: int) -> list:
+    """The first ask, a note for those cut, and the newest `keep` asks."""
+    cut = len(asks) - 1 - keep
+    if cut <= 0:
+        return asks
+    note = (f"Prompts {2}-{1 + cut}", f"[{cut} prompts cut to fit the handoff; the handoffs and transcripts "
+                                      "named above have them in full]")
+    return [asks[0], note, *asks[len(asks) - keep:]]
+
+
+def fits(text: str) -> bool:
+    return len(text.encode("utf-8")) <= MAX_BYTES
+
+
+def squeeze(text: str) -> str:
+    """Cut the text's middle (the log and actions) so it fits; its head (the ask) and tail (repo, job) stay."""
+    head, sep, tail = text.partition("\n## Repo state at handoff")
+    tail = sep + tail
+    note = "\n[... cut to fit the handoff under its size cap; see the previous transcript]\n"
+    room = MAX_BYTES - len(tail.encode("utf-8")) - len(note.encode("utf-8"))
+    kept = head.encode("utf-8")[:max(0, room)].decode("utf-8", errors="ignore")
+    return (kept + note + tail).encode("utf-8")[:MAX_BYTES].decode("utf-8", errors="ignore")
+
+
+def tidy(text: str) -> str:
+    """Runs of blank lines (a pasted terminal screen) as one blank line."""
+    return re.sub(r"\n[ \t]*(?:\n[ \t]*){2,}", "\n\n", text)
+
+
+def collect(transcript: Path, extra_prompt: str) -> dict:
     prompts: list[str] = []
     narration: list[str] = []
     actions: list[str] = []
@@ -148,7 +197,7 @@ def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
         if rec.get("type") == "user":
             text = user_text(rec)
             if text:
-                prompts.append(text)
+                prompts.append(tidy(text))
                 narration.append(f"**USER:** {clip(text, 300)}")
             content = msg.get("content")
             if isinstance(content, list):
@@ -174,10 +223,32 @@ def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
                     if block.get("name") == "TodoWrite":
                         todos = (block.get("input") or {}).get("todos")
     if extra_prompt.strip():
-        prompts.append(extra_prompt.strip())
+        prompts.append(tidy(extra_prompt.strip()))
     if pending and pending.get("id") in answered:
         pending = None
+    inherited = inherited_prompts(prompts[0]) if prompts else ""
+    sources, asks = split_inherited(inherited) if inherited else ("", [])
+    if inherited:
+        prompts = prompts[1:]
+    asks += [(f"Prompt {len(asks) + i}", p) for i, p in enumerate(prompts, 1)]
+    return {"sources": sources, "asks": asks, "narration": narration, "actions": actions,
+            "todos": todos, "pending": pending, "model": model}
 
+
+def split_inherited(inherited: str) -> tuple[str, list]:
+    """The carried-over section as its lines naming earlier handoffs and its (title, prompt) pairs."""
+    chunks = re.split(r"(?m)^### (?=Prompts? [\d-]+$)", inherited)
+    asks = []
+    for chunk in chunks[1:]:
+        title, _nl, body = chunk.partition("\n")
+        asks.append((title.strip(), tidy(body.strip())))
+    return chunks[0].rstrip(), asks
+
+
+def render(parts: dict, transcript: Path, cwd: Path, repo: str, scale: float) -> str:
+    prompt_cap, narration_cap = int(MAX_PROMPT * scale), int(MAX_NARRATION * scale)
+    actions_cap, pending_cap = max(5, int(MAX_ACTIONS * scale)), int(MAX_PENDING * scale)
+    model, narration, actions = parts["model"], parts["narration"], parts["actions"]
     out = ["# Continue: automatic handoff at the context cap",
            "",
            "Written mechanically by cc_continue_handoff.py (no model summary).",
@@ -185,17 +256,15 @@ def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
            f"Working directory: `{cwd}`" + (f" · previous model: {model}" if model else ""),
            "",
            SECTION_PROMPTS, ""]
-    inherited = inherited_prompts(prompts[0]) if prompts else ""
-    if inherited:
-        out += [inherited, ""]
-        prompts = prompts[1:]
-    for i, p in enumerate(prompts, inherited.count("### Prompt ") + 1):
-        out += [f"### Prompt {i}", "", clip(p, MAX_PROMPT), ""]
+    if parts["sources"]:
+        out += [parts["sources"], ""]
+    for title, ask in parts["asks"]:
+        out += [f"### {title}", "", clip(ask, prompt_cap), ""]
 
     kept, total = [], 0
     for line in reversed(narration):
         total += len(line)
-        if total > MAX_NARRATION:
+        if total > narration_cap:
             kept.append(f"[... {len(narration) - len(kept)} earlier lines cut; see transcript]")
             break
         kept.append(line)
@@ -203,19 +272,20 @@ def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
     out += ["\n".join(f"- {l}" if not l.startswith("**USER") else f"\n{l}\n" for l in reversed(kept)), ""]
 
     out += ["## Tool actions (newest last)", ""]
-    if len(actions) > MAX_ACTIONS:
-        out.append(f"- [... {len(actions) - MAX_ACTIONS} earlier actions]")
-    out += [f"- {a}" for a in actions[-MAX_ACTIONS:]] + [""]
+    if len(actions) > actions_cap:
+        out.append(f"- [... {len(actions) - actions_cap} earlier actions]")
+    out += [f"- {a}" for a in actions[-actions_cap:]] + [""]
 
+    pending, todos = parts["pending"], parts["todos"]
     if pending:
         out += ["## INTERRUPTED: this call was stopped by the cap and never ran -- redo it if still right", "",
                 f"Tool: `{pending.get('name')}`", "```json",
-                clip(json.dumps(pending.get("input"), indent=1, ensure_ascii=False), MAX_PENDING), "```", ""]
+                clip(json.dumps(pending.get("input"), indent=1, ensure_ascii=False), pending_cap), "```", ""]
     if todos:
         out += ["## Last todo list", ""]
         out += [f"- [{t.get('status', '?')}] {t.get('content', '')}" for t in todos if isinstance(t, dict)] + [""]
 
-    out += ["## Repo state at handoff", "", "```", git_state(cwd), "```", "",
+    out += ["## Repo state at handoff", "", "```", repo, "```", "",
             "## Your job",
             "Continue and FINISH the work above in this fresh session. Nothing carried over",
             "except this file, so: re-read the files you touch, trust the disk and git over",

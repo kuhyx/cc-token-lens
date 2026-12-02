@@ -174,6 +174,65 @@ class Continue(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout)["route"], "failed")
 
 
+class HandoffSize(unittest.TestCase):
+    """The handoff stays under cc_guard's 15 KB Read cap, so the fresh session reads it in one call."""
+
+    def setUp(self):
+        self.home, self.env = fake_home()
+        self.work = os.path.join(self.home, "w")
+        os.makedirs(self.work)
+
+    def tearDown(self):
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def big_transcript(self, path, first):
+        paste = "Claude Code v2\n" + "\n" * 40 + "MCP servers ✔ slack " + "ł" * 3000
+        lines = [rec("user", first)]
+        for i in range(12):
+            lines.append(rec("user", f"ask {i} " + "żółw " * 1500 + paste))
+            lines.append(rec("assistant", [{"type": "text", "text": f"step {i} " + "x" * 2000},
+                                           {"type": "tool_use", "id": f"t{i}", "name": "Bash",
+                                            "input": {"command": "echo " + "y" * 9000, "description": f"d{i}"}}]))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(json.dumps(x) for x in lines) + "\n")
+
+    def test_a_long_chain_of_big_prompts_stays_under_the_cap(self):
+        size = None
+        prev = "the original ask"
+        for n in range(4):  # each session carries the one before's prompts on
+            tr = os.path.join(self.home, f"sess-{n}.jsonl")
+            self.big_transcript(tr, prev)
+            out = run([HANDOFF, tr, self.work], self.env).stdout.strip()
+            with open(out, "rb") as f:
+                data = f.read()
+            size = len(data)
+            self.assertLessEqual(size, 14_000, f"hop {n}")
+            text = data.decode("utf-8")
+            self.assertIn("## Your job", text)
+            self.assertIn("ask 11", text)
+            self.assertNotIn("\n\n\n", text.split("## Progress log")[0])  # a pasted screen's blank lines collapse
+            prev = f"Implement {out}"
+        self.assertIn("the original ask", text)
+        self.assertGreater(size, 8_000)  # it shrinks to fit, not to nothing
+
+    def test_a_small_handoff_is_untouched(self):
+        tr = os.path.join(self.home, "small.jsonl")
+        transcript(tr, "do the thing", 160_000)
+        out = run([HANDOFF, tr, self.work, "--stdout"], self.env).stdout
+        self.assertIn("### Prompt 1\n\ndo the thing\n", out)
+        self.assertIn("Config read; now the next step.", out)
+        self.assertIn('"command": "echo next-step"', out)
+
+    def test_squeeze_keeps_head_and_tail_under_the_cap(self):
+        sys.path.insert(0, FILES)
+        import cc_continue_handoff as h
+        text = "# head\n" + "ż" * 20_000 + "\n## Repo state at handoff\n\nrepo\n## Your job\nfinish\n"
+        out = h.squeeze(text)
+        self.assertLessEqual(len(out.encode("utf-8")), h.MAX_BYTES)
+        self.assertTrue(out.startswith("# head\n"))
+        self.assertTrue(out.endswith("## Your job\nfinish\n"))
+
+
 class EmulatorArgs(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, FILES)

@@ -42,7 +42,10 @@ the cap it does nothing and the model never sees it. At the cap it:
 1. writes `~/.claude/handoff/auto-<session>.md` straight from the transcript, with no
    model call: every prompt you typed (word for word), the session's own progress notes,
    a one-line list of tool calls, the tool call the cap stopped (full input, so the new
-   session can redo it), the last todo list and `git status`;
+   session can redo it), the last todo list and `git status`. The file always stays under
+   14 KB, below the guard's 15 KB Read cap, so the new session reads it in one call: long
+   prompts and logs are clipped harder until it fits, and in a long chain the prompts between
+   your first and your newest are replaced by a pointer to the earlier handoffs;
 2. opens `claude "Implement <handoff>"` in a new tab or window, in the same folder and on
    the same model;
 3. ends the old turn. A prompt you type into the old session afterwards is told where
