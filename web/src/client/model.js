@@ -1,11 +1,11 @@
+// The page model: each part's tokens, scaled so they add up to the exact counts.
 import { withPrompt } from "../lib/segment.mjs";
 import { S } from "./state.js";
 
-// ---------- model ----------
 // Exact numbers come from the free count_tokens endpoint (S.exact):
 //   fixed = everything except the prompt, total = with the current prompt.
 // Per-part numbers are the offline estimate scaled to add up to them.
-export function exactFor() {
+function exactFor() {
   const e = S.exact || {}, typed = S.prompt.trim() !== "";
   const total = typed ? (e.prompt === S.prompt ? e.total : null) : e.fixed;
   return { fixed: e.fixed ?? null, total: total ?? null };

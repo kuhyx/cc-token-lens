@@ -1,8 +1,9 @@
+// Where every token goes: a squarified treemap, area = tokens, with a hover tooltip.
 import { CATS } from "../lib/segment.mjs";
+import { current } from "./model.js";
 import { $, esc, fmt } from "./state.js";
 
-// squarified treemap
-export function squarify(items, x, y, w, h, out) {
+function squarify(items, x, y, w, h, out) {
   items = items.filter((d) => d.v > 0);
   if (!items.length) return out;
   const total = items.reduce((a, d) => a + d.v, 0);
@@ -23,7 +24,7 @@ export function squarify(items, x, y, w, h, out) {
   }
   return out;
 }
-export function worst(row, side) {
+function worst(row, side) {
   const s = row.reduce((a, d) => a + d.a, 0), mx = Math.max(...row.map((d) => d.a)), mn = Math.min(...row.map((d) => d.a));
   return Math.max((side * side * mx) / (s * s), (s * s) / (side * side * mn));
 }
@@ -43,4 +44,18 @@ export function renderTreemap(m) {
     }
   }
   el.innerHTML = html;
+}
+
+export function wireTreemapTooltip() {
+  const tip = $("tip");
+  $("treemap").addEventListener("mousemove", (e) => {
+    const t = e.target.closest(".tile");
+    if (!t) return (tip.hidden = true);
+    const p = current().parts[+t.dataset.i];
+    tip.hidden = false;
+    tip.innerHTML = `<b style="color:${CATS[p.cat].color}">${esc(CATS[p.cat].name)}</b><div>${esc(p.label)}</div><div class="tt">≈ ${fmt(p.tok)} tokens</div><div class="muted small">${esc(p.text.slice(0, 160))}…</div>`;
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - 340) + "px";
+    tip.style.top = e.clientY + 14 + "px";
+  });
+  $("treemap").addEventListener("mouseleave", () => (tip.hidden = true));
 }

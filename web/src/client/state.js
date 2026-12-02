@@ -1,3 +1,4 @@
+
 // Shared page state and small DOM helpers.
 
 export const $ = (id) => document.getElementById(id);

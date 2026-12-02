@@ -1,13 +1,15 @@
+// Capturing: ask the server for what Claude Code would send from the chosen folder and mode.
 import { current } from "./model.js";
-import { renderAll, renderFoot } from "./render.js";
-import { $, esc, fmt, S, clock, watchMsg } from "./state.js";
+import { countPrompt } from "./prompt-count.js";
+import { renderAll } from "./render.js";
+import { $, S, clock, esc, fmt, watchMsg } from "./state.js";
 
-// ---------- data ----------
 export async function loadFolders() {
   const r = await fetch("/api/folders").then((r) => r.json());
   $("folders").innerHTML = r.folders.map((f) => `<option value="${esc(f)}">`).join("");
   $("folder").value = localStorage.getItem("cctl.folder") || r.folders[0] || r.home;
 }
+
 // useCache: the server answers at once with the last capture of this folder and mode
 // (even a stale one, flagged `stale`) and refreshes it in the background. The newest call
 // wins: a slower answer to an older one (other folder or mode) is dropped.
@@ -55,34 +57,4 @@ export async function captureNow(auto, useCache = false) {
     if (my === seq) { $("loading").hidden = true; S.busy = false; }
   }
   if (fromCache && my === seq) captureNow(fromCache);
-}
-
-// ---------- auto-refresh on setup changes ----------
-// Poll a cheap fingerprint; once a change has settled for one poll
-// (editors write in bursts), re-capture.
-export async function watchTick() {
-  if (S.busy || !S.setup || !S.cwd) return;
-  try {
-    const r = await fetch("/api/setup?cwd=" + encodeURIComponent(S.cwd)).then((r) => r.json());
-    if (!r.hash) return;
-    if (r.hash === S.setup) { S.pending = null; return; }
-    if (S.pending && S.pending.hash === r.hash) return captureNow({ changed: S.pending.changed });
-    S.pending = { hash: r.hash, changed: [...new Set([...(S.pending?.changed || []), ...r.changed])] };
-  } catch {}
-}
-setInterval(watchTick, 1500);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) watchTick(); });
-
-// exact total for the typed prompt (free count_tokens call, debounced)
-
-export async function countPrompt() {
-  const p = S.prompt;
-  if (!p.trim() || !S.exact || S.exact.error) return;
-  try {
-    const r = await fetch("/api/count", { method: "POST", headers: { "content-type": "application/json", "x-cctl": "1" },
-      body: JSON.stringify({ prompt: p }) }).then((r) => r.json());
-    if (r.error) { S.countErr = r.error; renderFoot(); return; } // e.g. rate limit: next keystroke retries
-    S.countErr = null;
-    if (S.exact && r.prompt === S.prompt) { S.exact.prompt = r.prompt; S.exact.total = r.total; renderAll(false); renderFoot(); }
-  } catch {}
 }
