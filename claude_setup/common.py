@@ -63,7 +63,8 @@ CTL_MODULES = ("cc_strip_tls.py", "cc_strip_doctor.py")  # beside CTL, which loa
 HOOK = os.path.join(CLAUDE, "hooks", "cc_strip_pending.py")
 
 
-CONTINUE_FILES = ("cc_continue_gate.py", "cc_continue_handoff.py", "cc_continue_launch.py", "cc_continue_linux.py")
+CONTINUE_FILES = ("cc_continue_gate.py", "cc_continue_handoff.py", "cc_continue_transcript.py", "cc_continue_launch.py",
+                  "cc_continue_routes.py", "cc_continue_linux.py")
 
 
 GATE = os.path.join(SCRIPTS, "cc_continue_gate.py")

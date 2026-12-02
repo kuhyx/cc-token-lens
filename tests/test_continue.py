@@ -236,8 +236,8 @@ class HandoffSize(unittest.TestCase):
 class EmulatorArgs(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, FILES)
-        import cc_continue_launch
-        self.m = cc_continue_launch
+        import cc_continue_routes
+        self.m = cc_continue_routes
 
     def test_argv_forms(self):
         self.assertEqual(self.m.emulator_argv("/usr/bin/konsole", "/w", "x"), ["/usr/bin/konsole", "--workdir", "/w", "-e", "sh", "-c", "x"])

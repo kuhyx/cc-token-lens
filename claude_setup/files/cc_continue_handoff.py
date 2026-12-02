@@ -33,78 +33,22 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # cc_continue_transcript.py
+from cc_continue_transcript import MAX_CMD, NOISE, WRITE_RE, action_line, clip, records, user_text  # noqa: E402,F401
+
 HANDOFF_DIR = Path.home() / ".claude" / "handoff"
 MAX_PROMPT = 12_000      # one pasted prompt can be long; it IS the spec
 MAX_NARRATION = 8_000    # total chars of assistant text kept (newest wins); re-read on every request
 MAX_ACTIONS = 40         # newest tool one-liners kept
-MAX_CMD = 100            # command text kept for a Bash call that changes something
-# A Bash call that may change files or the repo keeps (a clip of) its command; a read-only
-# one with a description keeps only the description.
-WRITE_RE = re.compile(r"(?<![0-9>&])>(?!&)|\btee\b|\bsed\s+-i|\b(?:mv|cp|rm|mkdir|touch|chmod|ln|patch)\s"
-                      r"|\bgit\s+(?:commit|push|add|rm|mv|reset|checkout|merge|rebase|stash|apply)\b"
-                      r"|\.write(?:_text|_bytes)?\(|open\([^)]*['\"][wa]")
 MAX_PENDING = 8_000      # interrupted tool input
 # The whole file stays under cc_guard's Read cap (CC_GUARD_READ_BYTES, 15000), so the fresh session reads it in one
 # call: the budgets above shrink by these scales till it fits, and past the last its middle is cut.
 MAX_BYTES = 14_000
 SCALES = (1.0, 0.7, 0.5, 0.35, 0.25, 0.15, 0.1, 0.05)
-NOISE = ("<local-command-caveat>", "<command-name>", "<local-command-stdout>",
-         "operation blocked by hook", "Base directory for this skill:",
-         "[Request interrupted by user")
 SECTION_PROMPTS = "## What the user asked (verbatim, oldest first)"
 CAP_RE = re.compile(r"context \d+k >= \d+k cap")  # the gate's deny reason; that call never ran
 # Windows paths and paths with spaces too: C:\Users\A B\.claude\handoff\auto-x.md
 IMPLEMENT_RE = re.compile(r"^Implement (.*[\\/]handoff[\\/][^\\/]+\.md)\s*$")
-
-
-def records(transcript: Path):
-    with transcript.open(encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(rec, dict) and not rec.get("isSidechain"):
-                yield rec
-
-
-def clip(text: str, limit: int) -> str:
-    text = text.strip()
-    return text if len(text) <= limit else text[:limit] + f"\n[... {len(text) - limit} chars cut]"
-
-
-def user_text(rec: dict) -> str:
-    """The human-typed text of a user record, '' for tool results/meta/noise."""
-    if rec.get("type") != "user" or rec.get("isMeta"):
-        return ""
-    content = (rec.get("message") or {}).get("content")
-    if isinstance(content, list):
-        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
-            return ""
-        content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
-    if not isinstance(content, str) or not content.strip():
-        return ""
-    if any(m in content[:300] for m in NOISE):
-        return ""
-    return re.sub(r"<system-reminder>.*?</system-reminder>", "", content, flags=re.S).strip()
-
-
-def action_line(block: dict) -> str:
-    name, inp = block.get("name", "?"), block.get("input") or {}
-    if name in ("Edit", "Write", "Read", "NotebookEdit", "MultiEdit"):
-        return f"{name} {inp.get('file_path') or inp.get('notebook_path', '')}"
-    if name == "Bash":
-        desc = inp.get("description") or ""
-        raw = str(inp.get("command", ""))
-        cmd = " ".join(raw.split())[:MAX_CMD]
-        if desc and not WRITE_RE.search(raw.replace(">/dev/null", "").replace("> /dev/null", "")):
-            return f"Bash: {desc}"
-        return f"Bash: {desc} -- `{cmd}`" if desc else f"Bash: `{cmd}`"
-    if name in ("Grep", "Glob"):
-        return f"{name} {inp.get('pattern', '')} {inp.get('path', '')}".rstrip()
-    if name == "Agent" or name == "Task":
-        return f"{name}: {inp.get('description', '')}"
-    return f"{name} {json.dumps(inp)[:160]}"
 
 
 def git_state(cwd: Path) -> str:

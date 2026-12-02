@@ -106,7 +106,8 @@ class SetupRoundTrip(unittest.TestCase):
                   "scripts/cc_strip_context.py", "scripts/cc_strip_defer.py", "scripts/cc_strip_rules.py", "scripts/cc_strip_specs.py", "scripts/cc_strip_tls.py",
                   "scripts/cc_strip_doctor.py",
                   "min-system-prompt.txt", "wrapper-flags", "scripts/cc_continue_gate.py", "scripts/cc_continue_handoff.py",
-                  "scripts/cc_continue_launch.py", "scripts/cc_continue_linux.py", "scripts/cc_guard.py"):
+                  "scripts/cc_continue_launch.py", "scripts/cc_continue_linux.py", "scripts/cc_guard.py",
+                  "scripts/cc_continue_transcript.py", "scripts/cc_continue_routes.py"):
             self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", p)), p)
         for _ in range(50):
             if not self.health():
