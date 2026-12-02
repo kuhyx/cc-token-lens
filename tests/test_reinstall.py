@@ -26,7 +26,8 @@ class Reinstall(unittest.TestCase):
         write(os.path.join(self.home, ".claude", "settings.json"), '{"model": "opus"}\n')
         write(os.path.join(self.home, ".bashrc"), "alias ll='ls -l'\n")
         # runtime files the running proxy itself writes (log, pid) are not the install's
-        self.skip = {os.path.join(self.home, ".claude", "cache"), os.path.join(self.home, ".cache")}
+        self.skip = {os.path.join(self.home, ".claude", "cache"), os.path.join(self.home, ".cache"),
+                     os.path.join(self.home, "AppData", "Local", "Microsoft")}  # PowerShell's start-up cache
 
     def tearDown(self):
         run([LENS, "setup", "uninstall"], self.env)  # stops the proxy the first install started

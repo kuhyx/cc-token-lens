@@ -71,19 +71,31 @@ _BLOCK_RE = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", re.S
 _OWN_CLAUDE_FN = re.compile(r"^\s*(function\s+claude\b|claude\s*\(\s*\))", re.M)
 
 
+_PROFILE_DIR = {"pwsh": "PowerShell", "powershell": "WindowsPowerShell"}  # under Documents
+
+
 def _powershell_profiles():
-    out = []
-    for exe in ("pwsh", "powershell"):
+    """$PROFILE.CurrentUserAllHosts of each installed PowerShell. Windows PowerShell 5.1 answers
+    a bare `WindowsPowerShell\\profile.ps1` while Documents doesn't exist yet (pwsh creates it), so a
+    path without a drive is placed under the Documents the other one reports, else HOME\\Documents:
+    the same files on a first and a repeat install."""
+    found = {}
+    for exe in _PROFILE_DIR:
         if not shutil.which(exe):
             continue
         try:
             r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", "$PROFILE.CurrentUserAllHosts"],
                                capture_output=True, text=True, timeout=30)
-            p = r.stdout.strip()
-            if r.returncode == 0 and p and p not in out:
-                out.append(p)
+            p = r.stdout.strip() if r.returncode == 0 else ""
         except (OSError, subprocess.TimeoutExpired):
-            pass
+            p = ""
+        found[exe] = p if os.path.splitdrive(p)[0] and os.path.isabs(p) else ""
+    docs = next((os.path.dirname(os.path.dirname(p)) for p in found.values() if p), os.path.join(HOME, "Documents"))
+    out = []
+    for exe, p in found.items():
+        p = p or os.path.join(docs, _PROFILE_DIR[exe], "profile.ps1")
+        if p not in out:
+            out.append(p)
     return out
 
 
