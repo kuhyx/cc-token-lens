@@ -38,11 +38,18 @@ class Guard(unittest.TestCase):
         self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": self.write("a.py", 50)}))
 
     def test_big_read_denied_unless_limit(self):
-        p = self.write("big.py", 400)
+        p = self.write("big.py", 600)  # 26 bytes a line: 15600 bytes
         out = self.hook("PreToolUse", "Read", {"file_path": p})
         self.assertEqual(out["permissionDecision"], "deny")
-        self.assertIn("400 lines", out["permissionDecisionReason"])
+        self.assertIn("15600 bytes, 600 lines", out["permissionDecisionReason"])
         self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": p, "offset": 10, "limit": 50}))
+
+    def test_many_short_lines_under_the_byte_cap_read(self):
+        self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": self.write("long.py", 500)}))  # 13000 bytes
+
+    def test_few_long_lines_over_the_byte_cap_are_denied(self):
+        out = self.hook("PreToolUse", "Read", {"file_path": self.write("wide.md", 100, width=200)})
+        self.assertIn("100 lines", out["permissionDecisionReason"])
 
     def test_transcript_read_denied(self):
         p = self.write("t.jsonl", 100, width=100)
@@ -51,7 +58,7 @@ class Guard(unittest.TestCase):
 
     def test_off_switch(self):
         self.env["CC_GUARD"] = "0"
-        self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": self.write("big.py", 400)}))
+        self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": self.write("big.py", 600)}))
 
     def test_heredoc_rewrite_of_existing_file_is_noted_once(self):
         p = self.write("m.py", 100)
@@ -70,12 +77,14 @@ class Guard(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.work, "not_a_target.py")))
 
     def test_growing_past_limit_is_noted_shrinking_is_not(self):
-        p = self.write("g.py", 260)
+        self.assertIsNone(self.hook("PostToolUse", "Edit", {"file_path": self.write("ok.py", 500),
+                                                             "old_string": "a", "new_string": "abc"}))  # 13000 bytes
+        p = self.write("g.py", 600)
         self.assertIsNone(self.hook("PostToolUse", "Edit", {"file_path": p, "old_string": "abc", "new_string": "a"}))
         out = self.hook("PostToolUse", "Edit", {"file_path": p, "old_string": "a", "new_string": "abc"})
-        self.assertIn("260 lines", out["additionalContext"])
+        self.assertIn("15600 bytes", out["additionalContext"])
         self.env["CC_GUARD_SIZE"] = "0"
-        q = self.write("h.py", 260)
+        q = self.write("h.py", 600)
         self.assertIsNone(self.hook("PostToolUse", "Edit", {"file_path": q, "old_string": "a", "new_string": "abc"}))
 
     def test_orphaned_snapshots_are_swept(self):

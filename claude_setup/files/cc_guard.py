@@ -6,14 +6,15 @@ It prints nothing unless a rule fires, so normal requests carry no extra tokens.
 PreToolUse, Read without `limit`:
   - a session transcript (*.jsonl), a persisted tool output (tool-results/, tasks/*.output)
     over CC_GUARD_QUERY_BYTES (8000) -> deny: extract what you need instead;
-  - any other text file over CC_GUARD_READ_LINES (300) lines or CC_GUARD_READ_BYTES (24000)
-    bytes -> deny: grep -n, then Read a slice. Passing `limit` always reads.
+  - any other text file over CC_GUARD_READ_BYTES (15000) bytes, ~5k tokens -> deny: grep -n,
+    then Read a slice. Passing `limit` always reads. Bytes, not lines: a Read costs tokens by
+    characters (~3 bytes a token), so 400 short lines can be cheap and 200 long ones dear.
 PreToolUse, Bash: a heredoc that writes a file (`cat > f <<EOF`, `tee f <<EOF`) -> snapshot the
   old text for PostToolUse (if that never comes, e.g. a denied call, it is swept). Never blocks.
 PostToolUse (one note per file per session, as additionalContext):
   - that heredoc rewrote an existing file but changed under half its lines -> Edit is cheaper;
-  - an Edit or heredoc grew a file past CC_GUARD_MAX_LINES (250) lines or CC_GUARD_MAX_CHARS
-    (16000) chars -> put new code in a new module. CC_GUARD_SIZE=0 turns this note off.
+  - an Edit or heredoc grew a file past CC_GUARD_MAX_CHARS (15000) bytes -> put new code in a
+    new module, so the file stays readable whole. CC_GUARD_SIZE=0 turns this note off.
 CC_GUARD=0 turns the hook off. Any internal error exits 0 (fail open).
 """
 from __future__ import annotations
@@ -83,9 +84,11 @@ def pre_read(inp: dict) -> str:
     if kind and size > env_int("CC_GUARD_QUERY_BYTES", 8000):
         return (f"cc-guard: {path} is a {kind} ({lines} lines, ~{size // 3} tokens). Don't read it whole: "
                 f"extract what you need (grep -n / jq / a python one-liner), or Read with offset+limit.")
-    if not kind and (lines > env_int("CC_GUARD_READ_LINES", 300) or size > env_int("CC_GUARD_READ_BYTES", 24000)):
-        return (f"cc-guard: {path.name} is {lines} lines (~{size // 3} tokens). Find the part you need "
-                f"(grep -n PATTERN {path}), then Read it with offset+limit. Pass limit to read it anyway.")
+    cap = env_int("CC_GUARD_READ_BYTES", 15000)
+    if not kind and size > cap:
+        return (f"cc-guard: {path.name} is {size} bytes, {lines} lines (~{size // 3} tokens, cap {cap} bytes). "
+                f"Find the part you need (grep -n PATTERN {path}), then Read it with offset+limit. "
+                f"Pass limit to read it anyway.")
     return ""
 
 
@@ -165,10 +168,10 @@ def size_note(path: Path, grew: bool) -> str:
     if not st or not grew or size_exempt(path):
         return ""
     lines, size = st
-    ml, mc = env_int("CC_GUARD_MAX_LINES", 250), env_int("CC_GUARD_MAX_CHARS", 16000)
-    if lines <= ml and size <= mc:
+    cap = env_int("CC_GUARD_MAX_CHARS", 15000)
+    if size <= cap:
         return ""
-    return (f"cc-guard: {path.name} is now {lines} lines / {size} chars (limit {ml} / {mc}). "
+    return (f"cc-guard: {path.name} is now {size} bytes, {lines} lines (~{size // 3} tokens, limit {cap} bytes). "
             f"Put new code in a new module rather than growing this file.")
 
 

@@ -135,7 +135,7 @@ COMPONENTS = {
     },
     "guard": {
         "summary": "token guard hook, silent unless a rule fires: denies whole-file Reads of big files and transcripts, "
-                   "notes whole-file rewrites and files growing past 250 lines; inline Bash output capped at 8000 chars",
+                   "notes whole-file rewrites and files growing past 15 KB (~5k tokens); inline Bash output capped at 8000 chars",
         "settings": {"bashOutputMaxChars": 8000},
         "hooks": {"PreToolUse": "{python} {guard}", "PostToolUse": "{python} {guard}"},
     },
