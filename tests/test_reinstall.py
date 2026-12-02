@@ -17,6 +17,8 @@ READ_ONLY = {"show-environment", "is-enabled", "is-active", "show", "cat"}
 
 
 class Reinstall(unittest.TestCase):
+    maxDiff = None  # name every changed path
+
     def setUp(self):
         self.home, self.env = fake_home()
         self.port = free_port()
