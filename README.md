@@ -18,6 +18,10 @@ your prompt, tool results and earlier turns. For each part it shows the token co
 - **Dry run:** the web UI can start Claude Code against a local fake API to see what a
   fresh session in any folder *would* send. Nothing reaches Anthropic and no tokens
   are spent. Optionally it asks the free `count_tokens` endpoint for the exact size.
+  A capture takes seconds (Claude Code starts and runs your hooks), so the UI shows the
+  last one at once, even if your setup changed since (it says so), and refreshes it in the
+  background. When the server starts it captures your most recent folders in both modes,
+  and after each capture it captures the other mode too, so switching modes is instant.
 
 **Lean setup (`cc-token-lens setup`, opt-in).** This is the setup we use to make every
 request smaller. Each component can be picked on its own:
@@ -29,7 +33,7 @@ request smaller. Each component can be picked on its own:
 | `wrapper` | adds a `claude` shell function (bash/zsh, PowerShell). It makes sure the proxy is running, then starts every session with the flags in `~/.claude/wrapper-flags`: a `--system-prompt-file` holding only the marker `cctl:wrapper` (the proxy recognises wrapper sessions by it and takes it out, so the system prompt sent is empty) and `--strict-mcp-config`. It reads that file on every call, so a changed list reaches open terminals too, and the lens's dry run reads the same file |
 | `lean` | turns off optional features that add to every request: bundled skills, auto memory, claude.ai connector/plugin/skill sync, advisor tool, artifacts, away summaries, Claude in Chrome by default |
 | `deny` | adds `permissions.deny` for 10 tools that neither interactive sessions nor release-pipeline runs use (MCP resource listing, McpTaskCheck, SendToProject…), plus the `claude-code-guide` subagent that only interactive sessions list, so their definitions aren't sent. A tool whose line in the deferred-tools list costs 20 tokens or less is not denied but deferred by the proxy (cron, plan mode, worktrees, notebooks, …). Re-running install takes out deny entries it added that are no longer on the list. With the profile, an interactive session sends no more than `claude -p` except the names of three interactive-only tools in the deferred-tools list: AskUserQuestion, EnterPlanMode, ExitPlanMode (`CCTL_PARITY=1` test). Every session gets the same list: `--skip deny` turns it off |
-| `guard` | a PreToolUse + PostToolUse hook that prints nothing unless a rule fires, so normal requests carry no extra tokens. It **denies** a Read without `limit` of a text file over 15,000 bytes (~5k tokens; bytes, not lines, since a Read costs tokens by characters), or of a session transcript (`*.jsonl`) or persisted tool output over 8 KB, and says how to read a slice instead (passing `limit` always reads). It **notes**, once per file per session, a heredoc that rewrote an existing file to change under half its lines (Edit is cheaper), and an Edit or heredoc that grew a file past **15,000 bytes**. It also sets `bashOutputMaxChars` to 8000: longer Bash output is saved to a file and Claude gets a preview plus the path. Off: `CC_GUARD=0`; size note only: `CC_GUARD_SIZE=0`; limits: `CC_GUARD_READ_BYTES`, `CC_GUARD_QUERY_BYTES`, `CC_GUARD_MAX_CHARS` |
+| `guard` | a PreToolUse + PostToolUse hook that prints nothing unless a rule fires, so normal requests carry no extra tokens. It **denies** a Read without `limit` of a text file over 15,000 bytes (~5k tokens; bytes, not lines, since a Read costs tokens by characters), or of a session transcript (`*.jsonl`) or persisted tool output over 8 KB, and says how to read a slice instead (passing `limit` always reads). It **notes**, once per file per session, a heredoc that rewrote an existing file to change under half its lines (Edit is cheaper), and an Edit or heredoc that grew a file past **15,000 bytes**. It **denies** a `git commit` or `git push` while a file it would commit or push is over 15,000 bytes, code and prose alike (commit: staged files plus what the same command stages, `-a` or `git add`; push: files of commits on no remote yet; lock files, build output and binaries are exempt). It also sets `bashOutputMaxChars` to 8000: longer Bash output is saved to a file and Claude gets a preview plus the path. Off: `CC_GUARD=0`; size note and commit/push rule off: `CC_GUARD_SIZE=0`; limits: `CC_GUARD_READ_BYTES`, `CC_GUARD_QUERY_BYTES`, `CC_GUARD_MAX_CHARS` |
 | `continue` | a context cap: at **150k tokens** the session stops, and work continues in a fresh session **without spending a token** (details below) |
 
 These are strong choices. With an empty system prompt and fewer tools, Claude behaves
@@ -144,6 +148,9 @@ it interactive adds AskUserQuestion and words the Agent tool differently).
 The tests include a full `install` → `uninstall` round trip and a request sent through
 the real proxy to a fake TLS upstream. CI runs them on Ubuntu, macOS, Windows and an
 Arch Linux container, and builds and starts the web UI on each.
+
+Every tracked file, code and prose, stays at most 15,000 bytes, so any file can be Read
+whole: `test_file_sizes` fails otherwise, and the `guard` hook refuses the commit or push.
 
 ## License
 

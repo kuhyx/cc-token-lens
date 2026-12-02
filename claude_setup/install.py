@@ -57,7 +57,7 @@ def describe(comps, port):
             for p, _k in rc_targets():
                 lines.append(f"      shell function `claude` in {p}")
         if c == "guard":
-            lines.append(f"      file: {GUARD}; off: env CC_GUARD=0 (size note only: CC_GUARD_SIZE=0)")
+            lines.append(f"      file: {GUARD}; off: env CC_GUARD=0 (size note and commit/push rule only: CC_GUARD_SIZE=0)")
         if c == "continue":
             lines.append(f"      files: {', '.join(os.path.join(SCRIPTS, n) for n in CONTINUE_FILES)}")
             lines.append("      handoffs in " + os.path.join(CLAUDE, "handoff") + "; cap: env CC_CONTINUE_CAP, off: CC_CONTINUE=0")
