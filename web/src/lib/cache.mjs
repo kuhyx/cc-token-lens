@@ -17,12 +17,30 @@ function onDisk() {
 
 const key = (cwd, mode) => `${mode}\0${path.resolve(cwd)}`;
 
-/** {response, body, req} from memory, {response} from disk, or null if the setup changed. */
+/** The last capture of this folder and mode, even when the setup changed since:
+ *  {response, body?, req?, source: "memory"|"disk", stale}. null if there never was one.
+ *  Memory first (it has the credentials typed prompts are counted with), then disk. */
 export function cachedCapture(cwd, mode, setup) {
-  const m = memory.get(key(cwd, mode));
-  if (m?.setup === setup) return m;
-  const d = onDisk()[key(cwd, mode)];
-  return d?.setup === setup ? { response: d.response } : null;
+  const m = memory.get(key(cwd, mode)), d = onDisk()[key(cwd, mode)];
+  if (m && (m.setup === setup || d?.setup !== setup)) return { ...m, source: "memory", stale: m.setup !== setup };
+  return d ? { response: d.response, source: "disk", stale: d.setup !== setup } : null;
+}
+
+/** True when memory holds an up-to-date capture: nothing to gain from running another. */
+export function isFresh(cwd, mode, setup) {
+  return memory.get(key(cwd, mode))?.setup === setup;
+}
+
+/** Folders of the most recent saved captures, newest first. */
+export function recentCaptureFolders(n) {
+  const seen = [];
+  const all = Object.entries(onDisk()).sort((a, b) => (b[1].response?.capturedAt || 0) - (a[1].response?.capturedAt || 0));
+  for (const [k] of all) {
+    const cwd = k.slice(k.indexOf("\0") + 1);
+    if (!seen.includes(cwd)) seen.push(cwd);
+    if (seen.length >= n) break;
+  }
+  return seen;
 }
 
 export function rememberCapture(cwd, mode, setup, response, body, req) {
