@@ -22,7 +22,7 @@ import shutil
 import time
 from . import profile, refguard, service
 
-from .common import (BACKUP, BEGIN, CLAUDE, CLAUDE_JSON, CONTINUE_FILES, CTL, CTL_MODULES, END, FILES, GUARD, HOME, HOOK,
+from .common import (BACKUP, BEGIN, CLAUDE, CLAUDE_JSON, CONTINUE_FILES, CTL, CTL_MODULES, END, FILES, GUARD, GUARD_MODULES, HOME, HOOK,
     LOG, MIN_PROMPT, WRAPPER_FLAGS, PROXY, PROXY_MODULES, SCRIPTS, SETTINGS, TRUST, _get, _load_json, _p, _python, _read,
     _record_key, _save_json, _set, _write_file, load_manifest, replaces, save_manifest)
 from .common import MANIFEST  # (also lens_cli prints inst.MANIFEST)
@@ -57,7 +57,7 @@ def describe(comps, port):
             for p, _k in rc_targets():
                 lines.append(f"      shell function `claude` in {p}")
         if c == "guard":
-            lines.append(f"      file: {GUARD}; off: env CC_GUARD=0 (size note and commit/push rule only: CC_GUARD_SIZE=0)")
+            lines.append(f"      files: {GUARD}, {', '.join(GUARD_MODULES)} beside it; off: env CC_GUARD=0 (size note and commit/push rule only: CC_GUARD_SIZE=0)")
         if c == "continue":
             lines.append(f"      files: {', '.join(os.path.join(SCRIPTS, n) for n in CONTINUE_FILES)}")
             lines.append("      handoffs in " + os.path.join(CLAUDE, "handoff") + "; cap: env CC_CONTINUE_CAP, off: CC_CONTINUE=0")
@@ -78,6 +78,7 @@ def _planned_files(comps, link, k):
             out += [(MIN_PROMPT, None, False), (WRAPPER_FLAGS, None, False)]
         if c == "guard":
             out.append((GUARD, os.path.join(FILES, "cc_guard.py"), link))
+            out += [(os.path.join(SCRIPTS, n), os.path.join(FILES, n), link) for n in GUARD_MODULES]
         if c == "continue":
             out += [(os.path.join(SCRIPTS, n), os.path.join(FILES, n), link) for n in CONTINUE_FILES]
     return out
@@ -202,6 +203,8 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
             _write_file(m, WRAPPER_FLAGS, content="".join(_fill(f, port) + "\n" for f in spec["flags"]))
         if c == "guard":
             _write_file(m, GUARD, src=os.path.join(FILES, "cc_guard.py"), link=link, mode=0o755)
+            for name in GUARD_MODULES:
+                _write_file(m, os.path.join(SCRIPTS, name), src=os.path.join(FILES, name), link=link, mode=0o644)
         if c == "continue":
             for name in CONTINUE_FILES:
                 _write_file(m, os.path.join(SCRIPTS, name), src=os.path.join(FILES, name), link=link, mode=0o755)

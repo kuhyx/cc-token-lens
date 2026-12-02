@@ -106,9 +106,9 @@ class Guard(unittest.TestCase):
 
     def test_heredoc_targets(self):
         sys.path.insert(0, FILES)
-        import cc_guard
-        got = cc_guard.heredoc_targets("cd /x && cat > a.py <<'EOF'\ncat > no.py\nEOF\ntee -a b <<E\nE\n"
-                                       "python3 - <<'EOF' 2>&1 >/dev/null\nEOF\ncat <<EOF >c.txt\nEOF", "/w")
+        import cc_guard_writes
+        got = cc_guard_writes.heredoc_targets("cd /x && cat > a.py <<'EOF'\ncat > no.py\nEOF\ntee -a b <<E\nE\n"
+                                              "python3 - <<'EOF' 2>&1 >/dev/null\nEOF\ncat <<EOF >c.txt\nEOF", "/w")
         self.assertEqual([p.as_posix() for p in got], ["/x/a.py", "/x/c.txt"])
 
 

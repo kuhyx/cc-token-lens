@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from helpers import FILES  # noqa: E402
 
 sys.path.insert(0, FILES)
-import cc_guard  # noqa: E402
+import cc_guard_common  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CAP = 15000
@@ -22,7 +22,7 @@ class FileSizes(unittest.TestCase):
         over = []
         for n in filter(None, names.split("\0")):
             p = ROOT / n
-            if not cc_guard.text_stats(p) or cc_guard.size_exempt(p):
+            if not cc_guard_common.text_stats(p) or cc_guard_common.size_exempt(p):
                 continue
             size = len(p.read_bytes().replace(b"\r\n", b"\n"))  # a Windows checkout's CRLF doesn't count
             if size > CAP:

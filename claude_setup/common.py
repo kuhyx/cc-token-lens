@@ -71,6 +71,7 @@ GATE = os.path.join(SCRIPTS, "cc_continue_gate.py")
 
 
 GUARD = os.path.join(SCRIPTS, "cc_guard.py")
+GUARD_MODULES = ("cc_guard_common.py", "cc_guard_read.py", "cc_guard_git.py", "cc_guard_writes.py")  # beside GUARD
 
 
 MIN_PROMPT = os.path.join(CLAUDE, "min-system-prompt.txt")
