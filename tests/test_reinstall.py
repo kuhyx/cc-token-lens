@@ -10,7 +10,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
-from helpers import ROOT, calls, fake_bin, fake_home, free_port, run, snapshot, write  # noqa: E402
+from helpers import ROOT, calls, changes, fake_bin, fake_home, free_port, run, snapshot, write  # noqa: E402
 
 LENS = os.path.join(ROOT, "cc-token-lens")
 READ_ONLY = {"show-environment", "is-enabled", "is-active", "show", "cat"}
@@ -42,7 +42,7 @@ class Reinstall(unittest.TestCase):
         before = snapshot(self.home, self.skip)
         r, out = self.install("--no-service")
         self.assertEqual(r.returncode, 0, out)
-        self.assertEqual(snapshot(self.home, self.skip), before)  # no backup, no rewrite, no manifest save
+        self.assertEqual(changes(before, snapshot(self.home, self.skip)), [])  # no backup, no rewrite, no manifest save
 
     @unittest.skipUnless(sys.platform.startswith("linux") and os.name != "nt", "systemd path, sh fakes")
     def test_repeat_install_leaves_a_running_unit_alone(self):
@@ -56,7 +56,7 @@ class Reinstall(unittest.TestCase):
         r, out = self.install("--only", "proxy", "--link")
         self.assertEqual(r.returncode, 0, out)
         self.assertNotIn("systemctl --user", out)  # nothing left to run
-        self.assertEqual(snapshot(self.home, self.skip), before)
+        self.assertEqual(changes(before, snapshot(self.home, self.skip)), [])
         verbs = {c.split()[1] for c in calls(log)[n:]}
         self.assertEqual(verbs - READ_ONLY, set(), calls(log)[n:])  # no reload/enable/start/restart
 

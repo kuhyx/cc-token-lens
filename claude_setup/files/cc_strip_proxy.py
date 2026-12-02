@@ -128,6 +128,11 @@ def _digest():
         return None
 
 
+def _argv():
+    """This interpreter's command line, flags (-I) included: sys.orig_argv is Python 3.10+."""
+    return getattr(sys, "orig_argv", None) or [sys.executable, *subprocess._args_from_interpreter_flags(), *sys.argv]
+
+
 def _reloader(srv, cur):
     """Re-exec this process when PARTS change and the new file passes SELFTEST."""
     bad = None
@@ -161,13 +166,13 @@ def _reloader(srv, cur):
         _log(f"reloading: {os.path.dirname(SELF)}/cc_strip_*.py changed")
         if os.name == "nt":  # no socket hand-over across processes here: close, then start the new one
             srv.server_close()
-            subprocess.Popen([sys.executable] + sys.orig_argv[1:], close_fds=True,
+            subprocess.Popen([sys.executable] + _argv()[1:], close_fds=True,
                              creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
             os._exit(0)
         fd = srv.socket.fileno()
         os.set_inheritable(fd, True)
         os.environ[LISTEN_FD_ENV] = str(fd)
-        os.execv(sys.executable, sys.orig_argv)
+        os.execv(sys.executable, _argv())
 
 
 CTL_PATH = os.path.join(os.path.dirname(SELF), "cc_strip_ctl.py")

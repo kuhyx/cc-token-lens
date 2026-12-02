@@ -30,7 +30,7 @@ class Guard(unittest.TestCase):
 
     def write(self, name, lines, width=20):
         p = os.path.join(self.work, name)
-        with open(p, "w") as f:
+        with open(p, "w", newline="\n") as f:  # byte counts below assume LF, on Windows too
             f.writelines(f"line {i:<{width}}\n" for i in range(lines))
         return p
 
@@ -67,7 +67,7 @@ class Guard(unittest.TestCase):
             self.assertIsNone(self.hook("PreToolUse", "Bash", {"command": cmd}, tool_use_id=f"t{attempt}"))
             with open(p) as f:
                 text = f.read().replace("line 5 ", "line five ")
-            with open(p, "w") as f:
+            with open(p, "w", newline="\n") as f:
                 f.write(text)
             out = self.hook("PostToolUse", "Bash", {"command": cmd}, tool_use_id=f"t{attempt}")
             if attempt == 0:

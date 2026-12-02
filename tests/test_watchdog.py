@@ -46,8 +46,10 @@ class Watchdog(unittest.TestCase):
         if "WATCHDOG_USEC" not in env_extra:
             env.pop("WATCHDOG_USEC", None)
         t0 = time.time()
-        p = subprocess.Popen([sys.executable, "-I", os.path.join(d, "cc_strip_proxy.py")], env=env,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.log = os.path.join(home, "proxy.log")  # its stderr: shown when a test fails
+        with open(self.log, "wb") as err:
+            p = subprocess.Popen([sys.executable, "-I", os.path.join(d, "cc_strip_proxy.py")], env=env,
+                                 stdout=subprocess.DEVNULL, stderr=err)
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
 
@@ -94,7 +96,9 @@ class Watchdog(unittest.TestCase):
             f.write("\n# touched: reload\n")
         recv(msgs, lambda m: len(ready(m)) == 2 and m[-1][0] > ready(m)[1] + 2)
         r2 = ready(msgs)
-        self.assertEqual(len(r2), 2, f"no reload seen: {msgs}")
+        if len(r2) != 2:
+            with open(self.log, errors="replace") as f:
+                self.fail(f"no reload seen: {msgs}\nproxy stderr:\n{f.read()[-3000:]}")
         between = [t for t, x in msgs if x == "WATCHDOG=1" and touched < t < r2[1]]
         after = [t for t, x in msgs if x == "WATCHDOG=1" and t > r2[1]]
         self.assertTrue(between, f"old process sent no WATCHDOG=1 while reloading: {msgs}")

@@ -246,7 +246,8 @@ def write(transcript: Path, cwd: Path, extra_prompt: str = "", directory: Path |
     path = directory / handoff_file(transcript).name if directory else handoff_file(transcript)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(build(transcript, cwd, extra_prompt), encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:  # LF on Windows too: the cap is in bytes
+        f.write(build(transcript, cwd, extra_prompt))
     tmp.replace(path)
     return path
 

@@ -31,7 +31,7 @@ class GuardGit(unittest.TestCase):
     def put(self, name, lines):
         p = os.path.join(self.repo, name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w") as f:
+        with open(p, "w", newline="\n") as f:  # byte counts assume LF, on Windows too
             f.write(BIG * lines)
 
     def bash(self, command, cwd=None):

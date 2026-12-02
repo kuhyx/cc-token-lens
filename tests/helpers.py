@@ -88,6 +88,12 @@ def snapshot(root, skip=()):
     return out
 
 
+def changes(before, after):
+    """What differs between two snapshot()s, one line per path ([] when nothing did)."""
+    return [f"{'added' if p not in before else 'removed' if p not in after else 'changed'} {p}: "
+            f"{before.get(p)} -> {after.get(p)}" for p in sorted(set(before) | set(after)) if before.get(p) != after.get(p)]
+
+
 def calls(log):
     try:
         with open(log) as f:
