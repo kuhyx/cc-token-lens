@@ -93,13 +93,53 @@ def launch_state(memo: Path) -> str:
     return r.get("route", "") if r.get("route") != "failed" else "failed: " + str(r.get("detail", ""))[:200]
 
 
+def stopped_call(event: dict) -> dict | None:
+    """The tool call a PreToolUse event asks about: the one the cap stops. The transcript often does not hold it yet.
+    A subagent's call is not it: the main thread's pending call is, and the transcript has that one."""
+    if event.get("hook_event_name") != "PreToolUse" or not event.get("tool_name") or event.get("agent_id"):
+        return None
+    return {"name": event["tool_name"], "input": event.get("tool_input") or {}}
+
+
+def warn_note(transcript: Path, ctx: int, cap: int) -> str:
+    """Once per session, short of the cap: what tells the model to finish, or to save what a successor needs."""
+    import cc_continue_handoff as handoff
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        (STATE_DIR / f"warned-{transcript.stem}").mkdir()  # atomic: one note per session
+    except FileExistsError:
+        return ""
+    headless = os.environ.get("CC_CONTINUE_HANDOFF_DIR")
+    notes = handoff.notes_file(transcript, Path(headless) if headless else None)
+    return (f"Context is at {ctx // 1000}k of the {cap // 1000}k cap. At the cap this session is stopped mid-step and a "
+            "fresh one continues from a mechanical handoff that holds your narration but none of your tool results. If "
+            "the rest of the work fits in the context left, finish it now. Otherwise write now to "
+            f"{notes} (at most {handoff.MAX_NOTES} bytes) what a successor needs: the facts and numbers you "
+            "established, what you decided and why, the files you wrote, and what is left, in order. When one of those "
+            "changes, update it with a small Edit sent in the same message as your next tool call.")
+
+
+def warn(event: dict, transcript: Path, ctx: int, cap: int) -> None:
+    """Print the note where the model reads it; the prompt or tool call goes on."""
+    line = int(os.environ.get("CC_CONTINUE_WARN", str(cap * 8 // 10)))  # 0 = never
+    no_handoff = os.environ.get("CC_CONTINUE", "1") == "0" and not os.environ.get("CC_CONTINUE_HANDOFF_DIR")
+    if not line or ctx < line or no_handoff or event.get("agent_id"):  # a subagent would take the one note
+        return
+    note = warn_note(transcript, ctx, cap)
+    if note and event.get("hook_event_name") == "UserPromptSubmit":
+        print(note)
+    elif note:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
+
+
 def auto_continue(event: dict, transcript: Path, model: str) -> str:
     """Write the handoff and start the continuation; returns the user-facing note."""
     headless = os.environ.get("CC_CONTINUE_HANDOFF_DIR")
     if headless:  # a headless runner (the release pipeline) continues the work itself: no terminal tab
         import cc_continue_handoff as handoff
         cwd = Path(event.get("cwd") or Path.home())
-        return f"handoff: {handoff.write(transcript, cwd, event.get('prompt') or '', Path(headless))}"
+        path = handoff.write(transcript, cwd, event.get("prompt") or "", Path(headless), stopped_call(event))
+        return f"handoff: {path}"
     if os.environ.get("CC_CONTINUE", "1") == "0":
         return "/clear to continue"
     import cc_continue_handoff as handoff
@@ -111,6 +151,9 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
     except FileExistsError:
         state = launch_state(memo)
         if not state.startswith("failed"):
+            call = stopped_call(event)
+            if handoff.on_notes(call, handoff.notes_file(transcript)):  # a parallel call wrote the handoff already:
+                handoff.write(transcript, Path(event.get("cwd") or Path.home()), "", None, call)  # this update joins it
             return f"already continuing in a new session ({state or 'starting'}): {target}"
         # the last launch failed: release and retry once more below
         for p in memo.iterdir():
@@ -119,7 +162,7 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
     if handoff.chain_depth(transcript) >= max_depth:
         return f"auto-continue chain hit {max_depth} handoffs; /clear to continue by hand"
     cwd = Path(event.get("cwd") or Path.home())
-    path = handoff.write(transcript, cwd, event.get("prompt") or "")
+    path = handoff.write(transcript, cwd, event.get("prompt") or "", None, stopped_call(event))
     cmd = [sys.executable, str(HERE / "cc_continue_launch.py"), str(path), str(cwd)]
     if model:
         cmd += ["--model", model]
@@ -133,6 +176,7 @@ def main() -> int:
     transcript = Path(event["transcript_path"])
     ctx, model = last_call(transcript)
     if ctx < cap:
+        warn(event, transcript, ctx, cap)
         return 0
     # cc_continue_handoff.py keys on "context <n>k >= <n>k cap" to tell a
     # cap-denied tool call (it never ran) from a real tool error: keep that prefix.

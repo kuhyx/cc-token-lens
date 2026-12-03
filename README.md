@@ -42,14 +42,21 @@ differently from stock Claude Code. Run `plan` first and read it.
 ### `continue`: automatic fresh session at the context cap
 
 A `UserPromptSubmit` + `PreToolUse` hook reads the context size from the transcript. Under
-the cap it does nothing and the model never sees it. At the cap it:
+80% of the cap it does nothing and the model never sees it. At 80% (`CC_CONTINUE_WARN`
+tokens, `0` = never) it tells the model once, in about 90 tokens, to finish if the rest fits
+and otherwise to keep what a successor needs (facts and numbers found, decisions, files
+written, what is left) in `~/.claude/handoff/auto-<session>.notes.md`. At the cap it:
 1. writes `~/.claude/handoff/auto-<session>.md` straight from the transcript, with no
-   model call: every prompt you typed (word for word), the session's own progress notes,
-   a one-line list of tool calls, the tool call the cap stopped (full input, so the new
-   session can redo it), the last todo list and `git status`. The file always stays under
-   14 KB, below the guard's 15 KB Read cap, so the new session reads it in one call: long
-   prompts and logs are clipped harder until it fits, and in a long chain the prompts between
-   your first and your newest are replaced by a pointer to the earlier handoffs;
+   model call: the session's notes file first (up to 4 KB; if the call the cap stopped was
+   an update of those notes, the hook makes that update itself), every prompt you typed (word
+   for word), the session's own progress narration, a one-line list of tool calls, the tool
+   call the cap stopped (full input, taken from the hook's own event, so the new session
+   can redo it), the last todo list, the files the work wrote that are on disk (with sizes,
+   carried along a chain) and `git status`. The file always stays under 14 KB, below the
+   guard's 15 KB Read cap, so the new session reads it in one call: long prompts and logs
+   are clipped harder until it fits. Nothing clipped is lost: `auto-<session>.asks.txt`
+   beside it holds every prompt of the chain in full, and a clipped or dropped prompt names
+   its line range there;
 2. opens `claude "Implement <handoff>"` in a new tab or window, in the same folder and on
    the same model;
 3. ends the old turn. A prompt you type into the old session afterwards is told where

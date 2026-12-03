@@ -16,9 +16,12 @@ thin to continue from, so this keeps:
   - the tool call the cap interrupted, with its full input, so the successor
     can redo exactly that step;
   - the last TodoWrite list, `git status` / recent log of the cwd;
+  - the files the work wrote that are on disk, and the session's own notes
+    (auto-<session>.notes.md, which the gate asks for at 80% of the cap);
   - the old transcript path, for grepping anything else.
-Chained sessions carry the original ask forward: a session whose first prompt
-is "Implement <auto handoff>" inlines that file's user prompts section.
+Beside it, auto-<session>.asks.txt holds every prompt in full; a clipped prompt
+names its lines there. Chained sessions carry the asks and the files forward: a
+session whose first prompt is "Implement <auto handoff>" takes them from it.
 
 Usage (manual): cc_continue_handoff.py <transcript.jsonl> [<cwd>] [--prompt TEXT]
 prints the path it wrote.
@@ -34,21 +37,20 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # cc_continue_transcript.py
+from cc_continue_chain import (IMPLEMENT_RE, SECTION_PROMPTS, chain_depth, full_asks, inherited_prompts,  # noqa: E402,F401
+                               inherited_text, split_inherited, tidy)
+from cc_continue_fit import MAX_BYTES, SCALES, fits, squeeze, thin  # noqa: E402,F401
+from cc_continue_files import (HANDOFF_DIR, MAX_FILES, SECTION_FILES, asks_doc, asks_file, epoch, listed,  # noqa: E402,F401
+                               paths_in, result_text, written)
+from cc_continue_notes import (MAX_NOTES, SECTION_NOTES, locked, notes_file, notes_text, on_notes, renoted,  # noqa: E402,F401
+                               save_notes, young)
 from cc_continue_transcript import MAX_CMD, NOISE, WRITE_RE, action_line, clip, records, user_text  # noqa: E402,F401
 
-HANDOFF_DIR = Path.home() / ".claude" / "handoff"
 MAX_PROMPT = 12_000      # one pasted prompt can be long; it IS the spec
 MAX_NARRATION = 8_000    # total chars of assistant text kept (newest wins); re-read on every request
 MAX_ACTIONS = 40         # newest tool one-liners kept
 MAX_PENDING = 8_000      # interrupted tool input
-# The whole file stays under cc_guard's Read cap (CC_GUARD_READ_BYTES, 15000), so the fresh session reads it in one
-# call: the budgets above shrink by these scales till it fits, and past the last its middle is cut.
-MAX_BYTES = 14_000
-SCALES = (1.0, 0.7, 0.5, 0.35, 0.25, 0.15, 0.1, 0.05)
-SECTION_PROMPTS = "## What the user asked (verbatim, oldest first)"
 CAP_RE = re.compile(r"context \d+k >= \d+k cap")  # the gate's deny reason; that call never ran
-# Windows paths and paths with spaces too: C:\Users\A B\.claude\handoff\auto-x.md
-IMPLEMENT_RE = re.compile(r"^Implement (.*[\\/]handoff[\\/][^\\/]+\.md)\s*$")
 
 
 def git_state(cwd: Path) -> str:
@@ -65,70 +67,35 @@ def git_state(cwd: Path) -> str:
     return f"$ git status --short --branch\n{status}\n\n$ git log --oneline -8\n{log}"
 
 
-def inherited_prompts(first_prompt: str) -> str:
-    """The prompts section of the handoff this session was started from."""
-    m = IMPLEMENT_RE.match(first_prompt.strip())
-    if not m:
-        return ""
-    path = Path(m.group(1)).expanduser()
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return ""
-    start = text.find(SECTION_PROMPTS)
-    if start < 0:
-        return f"(started from {path}; read it for the original ask)"
-    end = text.find("\n## ", start + len(SECTION_PROMPTS))
-    body = text[start + len(SECTION_PROMPTS):end if end > 0 else None].strip()
-    return f"(carried over from {path})\n{body}"
-
-
-def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
-    """The handoff, always under MAX_BYTES: its budgets shrink till it fits, else its middle is cut."""
-    parts = collect(transcript, extra_prompt)
+def compose(transcript: Path, cwd: Path, extra_prompt: str = "", directory: Path | None = None,
+            interrupted: dict | None = None, saved: bool = False) -> tuple[str, str]:
+    """The handoff, always under MAX_BYTES (its budgets shrink till it fits, else its middle is cut), and its asks file.
+    `saved`: the stopped call was the session's notes update and write() made it, so it is not shown for redoing."""
+    parts = collect(transcript, extra_prompt, interrupted)
+    asks = parts["asks"]
+    whole, ranges = asks_doc(asks)
+    where, notes = asks_file(transcript, directory), notes_file(transcript, directory)
+    if saved and on_notes(parts["pending"], notes):
+        parts["pending"] = None
+    shown = [f for f in parts["files"] if not f.startswith(f"{notes} (")]  # the notes lead the handoff already
+    parts.update(asks_path=where, ranges=ranges, notes=notes_text(notes), files=shown)
     repo = git_state(cwd)
     for scale in SCALES:
         text = render(parts, transcript, cwd, repo, scale)
         if fits(text):
-            return text
-    asks = parts["asks"]
+            return text, whole
     for keep in range(len(asks) - 2, -1, -1):  # the first ask and the newest `keep` stay, those between go
-        text = render({**parts, "asks": thin(asks, keep)}, transcript, cwd, repo, SCALES[-1])
+        text = render({**parts, "asks": thin(asks, keep, where)}, transcript, cwd, repo, SCALES[-1])
         if fits(text):
-            return text
-    return squeeze(text)
+            return text, whole
+    return squeeze(text), whole
 
 
-def thin(asks: list, keep: int) -> list:
-    """The first ask, a note for those cut, and the newest `keep` asks."""
-    cut = len(asks) - 1 - keep
-    if cut <= 0:
-        return asks
-    note = (f"Prompts {2}-{1 + cut}", f"[{cut} prompts cut to fit the handoff; the handoffs and transcripts "
-                                      "named above have them in full]")
-    return [asks[0], note, *asks[len(asks) - keep:]]
+def build(transcript: Path, cwd: Path, extra_prompt: str = "") -> str:
+    return compose(transcript, cwd, extra_prompt)[0]
 
 
-def fits(text: str) -> bool:
-    return len(text.encode("utf-8")) <= MAX_BYTES
-
-
-def squeeze(text: str) -> str:
-    """Cut the text's middle (the log and actions) so it fits; its head (the ask) and tail (repo, job) stay."""
-    head, sep, tail = text.partition("\n## Repo state at handoff")
-    tail = sep + tail
-    note = "\n[... cut to fit the handoff under its size cap; see the previous transcript]\n"
-    room = MAX_BYTES - len(tail.encode("utf-8")) - len(note.encode("utf-8"))
-    kept = head.encode("utf-8")[:max(0, room)].decode("utf-8", errors="ignore")
-    return (kept + note + tail).encode("utf-8")[:MAX_BYTES].decode("utf-8", errors="ignore")
-
-
-def tidy(text: str) -> str:
-    """Runs of blank lines (a pasted terminal screen) as one blank line."""
-    return re.sub(r"\n[ \t]*(?:\n[ \t]*){2,}", "\n\n", text)
-
-
-def collect(transcript: Path, extra_prompt: str) -> dict:
+def collect(transcript: Path, extra_prompt: str, interrupted: dict | None = None) -> dict:
     prompts: list[str] = []
     narration: list[str] = []
     actions: list[str] = []
@@ -136,8 +103,12 @@ def collect(transcript: Path, extra_prompt: str) -> dict:
     pending = None  # last tool_use with no tool_result yet = the call the cap stopped
     answered: set[str] = set()
     model = ""
+    touched: list[str] = []  # paths the session edited, or named in a Bash call that writes and in its output
+    writers: set[str] = set()
+    began = 0.0
     for rec in records(transcript):
         msg = rec.get("message") or {}
+        began = began or epoch(rec.get("timestamp") or "")
         if rec.get("type") == "user":
             text = user_text(rec)
             if text:
@@ -149,6 +120,8 @@ def collect(transcript: Path, extra_prompt: str) -> dict:
                     if isinstance(b, dict) and b.get("type") == "tool_result" and not (
                             b.get("is_error") and CAP_RE.search(str(b.get("content")))):
                         answered.add(b.get("tool_use_id", ""))
+                        if b.get("tool_use_id") in writers:
+                            touched += paths_in(result_text(b.get("content"))[:4000])
         elif rec.get("type") == "assistant" and isinstance(msg.get("content"), list):
             model = msg.get("model") or model
             for block in msg["content"]:
@@ -164,29 +137,31 @@ def collect(transcript: Path, extra_prompt: str) -> dict:
                     else:
                         actions.append(line)
                     pending = block
+                    inp = block.get("input") or {}
+                    if block.get("name") in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
+                        touched.append(inp.get("file_path") or inp.get("notebook_path") or "")
+                    elif block.get("name") == "Bash" and WRITE_RE.search(str(inp.get("command", ""))):
+                        writers.add(block.get("id", ""))
+                        touched += paths_in(str(inp.get("command", "")))
                     if block.get("name") == "TodoWrite":
                         todos = (block.get("input") or {}).get("todos")
     if extra_prompt.strip():
         prompts.append(tidy(extra_prompt.strip()))
     if pending and pending.get("id") in answered:
         pending = None
+    if interrupted:  # the hook's own event: the transcript often lacks the call the cap stopped
+        if not pending or (pending.get("name"), pending.get("input")) != (interrupted["name"], interrupted["input"]):
+            actions.append(action_line(interrupted))
+        pending = interrupted
     inherited = inherited_prompts(prompts[0]) if prompts else ""
+    files = written(touched, began, listed(inherited_text(prompts[0])) if prompts else [])
     sources, asks = split_inherited(inherited) if inherited else ("", [])
     if inherited:
+        asks = full_asks(prompts[0], asks)
         prompts = prompts[1:]
     asks += [(f"Prompt {len(asks) + i}", p) for i, p in enumerate(prompts, 1)]
     return {"sources": sources, "asks": asks, "narration": narration, "actions": actions,
-            "todos": todos, "pending": pending, "model": model}
-
-
-def split_inherited(inherited: str) -> tuple[str, list]:
-    """The carried-over section as its lines naming earlier handoffs and its (title, prompt) pairs."""
-    chunks = re.split(r"(?m)^### (?=Prompts? [\d-]+$)", inherited)
-    asks = []
-    for chunk in chunks[1:]:
-        title, _nl, body = chunk.partition("\n")
-        asks.append((title.strip(), tidy(body.strip())))
-    return chunks[0].rstrip(), asks
+            "todos": todos, "pending": pending, "model": model, "files": files}
 
 
 def render(parts: dict, transcript: Path, cwd: Path, repo: str, scale: float) -> str:
@@ -198,12 +173,16 @@ def render(parts: dict, transcript: Path, cwd: Path, repo: str, scale: float) ->
            "Written mechanically by cc_continue_handoff.py (no model summary).",
            f"Previous transcript (grep it for any detail not here): `{transcript}`",
            f"Working directory: `{cwd}`" + (f" · previous model: {model}" if model else ""),
-           "",
-           SECTION_PROMPTS, ""]
+           ""]
+    if parts.get("notes"):
+        out += [SECTION_NOTES, "", parts["notes"], ""]
+    out += [SECTION_PROMPTS, ""]
     if parts["sources"]:
         out += [parts["sources"], ""]
     for title, ask in parts["asks"]:
-        out += [f"### {title}", "", clip(ask, prompt_cap), ""]
+        span = parts.get("ranges", {}).get(title) if len(ask.strip()) > prompt_cap else None
+        out += [f"### {title}", "", clip(ask, prompt_cap)
+                + (f"\n[the whole prompt: {parts['asks_path']} lines {span[0]}-{span[1]}]" if span else ""), ""]
 
     kept, total = [], 0
     for line in reversed(narration):
@@ -229,6 +208,9 @@ def render(parts: dict, transcript: Path, cwd: Path, repo: str, scale: float) ->
         out += ["## Last todo list", ""]
         out += [f"- [{t.get('status', '?')}] {t.get('content', '')}" for t in todos if isinstance(t, dict)] + [""]
 
+    files = (parts.get("files") or [])[-max(3, int(MAX_FILES * scale)):]
+    if files:
+        out += [SECTION_FILES, ""] + [f"- {f}" for f in files] + [""]
     out += ["## Repo state at handoff", "", "```", repo, "```", "",
             "## Your job",
             "Continue and FINISH the work above in this fresh session. Nothing carried over",
@@ -242,37 +224,26 @@ def handoff_file(transcript: Path) -> Path:
     return HANDOFF_DIR / f"auto-{transcript.stem}.md"
 
 
-def write(transcript: Path, cwd: Path, extra_prompt: str = "", directory: Path | None = None) -> Path:
+def write(transcript: Path, cwd: Path, extra_prompt: str = "", directory: Path | None = None,
+          interrupted: dict | None = None) -> Path:
+    """Write the handoff and, beside it, the chain's prompts in full; returns the handoff's path."""
     path = directory / handoff_file(transcript).name if directory else handoff_file(transcript)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:  # LF on Windows too: the cap is in bytes
-        f.write(build(transcript, cwd, extra_prompt))
-    tmp.replace(path)
+    notes = notes_file(transcript, directory)
+    with locked(path):
+        saved = save_notes(interrupted, notes)  # the cap stopped the session's own notes update: it is made here
+        if saved and young(path):  # a parallel call of the same turn wrote the handoff: only its notes change
+            text = renoted(path.read_text(encoding="utf-8"), notes_text(notes), SECTION_PROMPTS)
+            files = {path: text if fits(text) else squeeze(text)}
+        else:
+            text, asks = compose(transcript, cwd, extra_prompt, directory, None if saved else interrupted, saved)
+            files = {asks_file(transcript, directory): asks, path: text}
+        for target, body in files.items():
+            tmp = target.with_suffix(".tmp")
+            with open(tmp, "w", encoding="utf-8", newline="\n") as f:  # LF on Windows too: the cap is in bytes
+                f.write(body)
+            tmp.replace(target)
     return path
-
-
-def chain_depth(transcript: Path) -> int:
-    """How many auto handoffs deep this session is (0 = a human started it)."""
-    depth, seen = 0, set()
-    for rec in records(transcript):
-        text = user_text(rec)
-        if text:
-            m = IMPLEMENT_RE.match(text)
-            while m and depth < 50:
-                path = Path(m.group(1)).expanduser()
-                if path in seen or not path.name.startswith("auto-"):
-                    break
-                seen.add(path)
-                depth += 1
-                try:
-                    old = re.search(r"Previous transcript.*?`([^`]+)`", path.read_text(encoding="utf-8"))
-                    first = next((user_text(r) for r in records(Path(old.group(1))) if user_text(r)), "") if old else ""
-                except OSError:
-                    break
-                m = IMPLEMENT_RE.match(first)
-            return depth
-    return depth
 
 
 def _reconfigure_stdout():
