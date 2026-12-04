@@ -42,7 +42,14 @@ class Guard(unittest.TestCase):
         out = self.hook("PreToolUse", "Read", {"file_path": p})
         self.assertEqual(out["permissionDecision"], "deny")
         self.assertIn("15600 bytes, 600 lines", out["permissionDecisionReason"])
+        self.assertIn("First ask the user whether to optimize big.py", out["permissionDecisionReason"])
         self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": p, "offset": 10, "limit": 50}))
+
+    def test_big_read_of_a_size_exempt_file_does_not_ask_to_optimize(self):
+        self.env["CC_GUARD_SIZE"] = "0"
+        out = self.hook("PreToolUse", "Read", {"file_path": self.write("big.py", 600)})
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertNotIn("optimize", out["permissionDecisionReason"])
 
     def test_many_short_lines_under_the_byte_cap_read(self):
         self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": self.write("long.py", 500)}))  # 13000 bytes

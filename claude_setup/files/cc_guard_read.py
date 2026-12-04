@@ -3,7 +3,9 @@
   - a session transcript (*.jsonl), a persisted tool output (tool-results/, tasks/*.output)
     over CC_GUARD_QUERY_BYTES (8000) -> extract what you need instead;
   - any other text file over CC_GUARD_READ_BYTES (15000) bytes, ~5k tokens -> grep -n, then Read
-    a slice. Passing `limit` always reads. Bytes, not lines: a Read costs tokens by characters
+    a slice, and (unless the size rule exempts it: lock files, build output, logs, someone else's
+    repo, CC_GUARD_SIZE=0) first ask the user whether to optimize it below the cap. Passing `limit`
+    always reads. Bytes, not lines: a Read costs tokens by characters
     (~3 bytes a token), so 400 short lines can be cheap and 200 long ones dear.
 """
 from __future__ import annotations
@@ -14,7 +16,7 @@ from pathlib import Path
 
 # the other cc_guard_*.py: here, else where a linked install's symlink points (one added since the last setup install)
 sys.path[:0] = dict.fromkeys([os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))])
-from cc_guard_common import env_int, text_stats  # noqa: E402
+from cc_guard_common import env_int, size_exempt, text_stats  # noqa: E402
 
 
 def is_query_file(path: Path) -> str:
@@ -40,7 +42,10 @@ def pre_read(inp: dict) -> str:
                 f"extract what you need (grep -n / jq / a python one-liner), or Read with offset+limit.")
     cap = env_int("CC_GUARD_READ_BYTES", 15000)
     if not kind and size > cap:
+        ask = "" if size_exempt(path) else (
+            f"First ask the user whether to optimize {path.name} below {cap} bytes (tighten it or split it), "
+            f"and do that if they agree. ")
         return (f"cc-guard: {path.name} is {size} bytes, {lines} lines (~{size // 3} tokens, cap {cap} bytes). "
-                f"Find the part you need (grep -n PATTERN {path}), then Read it with offset+limit. "
+                f"{ask}Find the part you need (grep -n PATTERN {path}), then Read it with offset+limit. "
                 f"Pass limit to read it anyway.")
     return ""
