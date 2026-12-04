@@ -82,6 +82,24 @@ never opens a new session. A chain of automatic handoffs stops after 10
 
 ## Install
 
+**One command for a new machine.** It installs Claude Code if it's missing, clones this repo
+to `~/src/cc-token-lens`, puts `cc-token-lens` on PATH and applies the whole lean setup (all
+components, defaults: proxy with deferred tools, prompts, wrapper, lean, deny, guard,
+continue). On Linux it then starts the proxy's systemd unit and applies once more, so Claude
+Code is pointed at the proxy. Re-running it updates the checkout and re-applies.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kuhyx/cc-token-lens/main/install.sh | sh                 # Linux / macOS
+irm https://raw.githubusercontent.com/kuhyx/cc-token-lens/main/install.ps1 | iex                      # Windows PowerShell
+```
+
+It needs git and Python ≥ 3.9 (and `openssl`, or `cryptography`, for the proxy's certificate).
+Node is only needed for the web UI. Options via env: `CC_TOKEN_LENS_DIR`, `CC_TOKEN_LENS_NO_SERVICE=1`,
+`CC_TOKEN_LENS_PORT`. It only touches what `setup install` records, so `cc-token-lens setup uninstall`
+still reverts all of it.
+
+By hand:
+
 You need **Python ≥ 3.9**. The web UI also needs **Node.js ≥ 22.23.4**. If the `node`
 on PATH is older, the launcher uses the newest nvm-installed one that is new enough. Without Node,
 `cc-token-lens classic` gives you a Tk UI that needs Python only.
