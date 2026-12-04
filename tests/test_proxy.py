@@ -58,6 +58,22 @@ class Strip(unittest.TestCase):
         out, st = self.p.strip_system(system)
         self.assertEqual((out[0]["text"], st["sysenv"]), ("A.\n\nThe reasoning effort", 1))
 
+    def test_2_1_336_context_message_cut_in_place_not_dropped(self):
+        # Claude Code 2.1.336 starts the one system message with "# Environment": dropping it whole also
+        # dropped the deferred-tools list the model needs to find ToolSearch's tools.
+        text = ("# Environment\nYou have been invoked in the following environment: \n - Platform: linux\n\n"
+                "You are powered by the model named M.\n\n"
+                "The following deferred tools are now available via ToolSearch:\nCronList\n\n"
+                "The following MCP servers are still connecting — their tools are not yet available:\npeer\n\n"
+                "If the user's request might be served by one of these servers, wait.\n\n"
+                "While bypass permissions mode is active:\n\nUse cat.\n\n"
+                "Today's date is 2026-12-04.")
+        user = {"role": "user", "content": [{"type": "text", "text": "hi"}]}
+        out, st = self.p.strip_messages([user, {"role": "system", "content": [{"type": "text", "text": text}]}])
+        self.assertEqual(out[1]["content"][0]["text"], "The following deferred tools are now available via ToolSearch:\n"
+                         "CronList\n\nToday's date is 2026-12-04.")
+        self.assertEqual((st["env"], st["hooks"]), (1, 2))
+
     def test_block_the_cut_empties_is_dropped_never_sent_empty(self):
         # 2026-12-01: a system message that was only the auto-mode note went out as "" with
         # cache_control: "400 cache_control cannot be set for empty text blocks" on every turn.

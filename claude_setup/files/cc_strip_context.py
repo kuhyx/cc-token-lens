@@ -8,17 +8,23 @@ import re
 # of it in place. Hook output runs up to the next section Claude Code itself writes.
 # ponytail: anchor list is Claude Code's section order as of 2.1.333; a new section after the
 # hooks would be cut with them -- add its first line here if the lens shows one missing.
-HOOKS_RE = re.compile(r"^SessionStart(?::\w+ hook success:| hook additional context:).*?"
-                      r"(?=^SessionStart|^# Environment\n|^The following deferred tools|^Available agent types"
-                      r"|^# MCP Server Instructions|^The following skills are available|^While auto mode|\Z)",
-                      re.S | re.M)
+# The first line of each section Claude Code writes into that message, as lookahead anchors.
+MODE_NOTE = r"^While [\w ]+ mode is active:\n"  # auto mode, bypass permissions mode
+NEXT = (r"(?=^SessionStart|^# Environment\n|^The following deferred tools|^Available agent types"
+        r"|^# MCP Server Instructions|^The following MCP servers are still connecting|^The following skills are available|"
+        + MODE_NOTE + r"|^Today's date is |\Z)")
+HOOKS_RE = re.compile(r"^SessionStart(?::\w+ hook success:| hook additional context:).*?" + NEXT, re.S | re.M)
 # Also the system prompt's leftover "# Environment\n - \n - \n" after CLAUDE_CODE_REMOVE_PROMPT_STRINGS.
 ENV_RE = re.compile(r"^# Environment\n(?:[^\n]+\n)*(?:\n*You are powered by the model named [^\n]*\n)?\n*", re.M)
 
 
-# Auto mode's note that Bash/cat/sed may stand in for Read/Edit ("Other reminders" in the lens).
-AUTO_RE = re.compile(r"^While auto mode is active:\n.*?(?=^SessionStart|^# Environment\n|^The following deferred tools"
-                     r"|^Available agent types|^# MCP Server Instructions|^The following skills are available|\Z)", re.S | re.M)
+# The note on MCP servers still connecting at the first request (their tools are announced later anyway).
+MCP_WAIT_RE = re.compile(r"^The following MCP servers are still connecting.*?" + NEXT, re.S | re.M)
+
+
+# Auto and bypass permissions mode's note that Bash/cat/sed may stand in for Read/Edit ("Other reminders" in
+# the lens), up to the next section (the date, in 2.1.336).
+AUTO_RE = re.compile(MODE_NOTE + r".*?" + NEXT, re.S | re.M)
 
 
 # The skills list and the agent-types list, once their tool is gone. A session started with
@@ -27,7 +33,7 @@ AUTO_RE = re.compile(r"^While auto mode is active:\n.*?(?=^SessionStart|^# Envir
 # the next section, or a markdown heading such as "## Exited Plan Mode" (ending early only
 # leaves some of the list in).
 LIST_END = (r"(?=^SessionStart|^#{1,2} |^The following deferred tools|^Available agent types"
-            r"|^The following skills are available|^While auto mode|\Z)")
+            r"|^The following skills are available|" + MODE_NOTE + r"|^Today's date is |\Z)")
 LISTS = {
     "Skill": re.compile(r"^The following skills are available for use with the Skill tool:\n.*?" + LIST_END, re.S | re.M),
     "Agent": re.compile(r"^Available agent types for the Agent tool:\n.*?" + LIST_END, re.S | re.M),
@@ -50,7 +56,8 @@ def strip_context(text):
     text, n_hooks = HOOKS_RE.subn("", text)
     text, n_env = ENV_RE.subn("", text)
     text, n_auto = AUTO_RE.subn("", text)
-    return text, n_env, n_hooks + n_auto
+    text, n_mcp = MCP_WAIT_RE.subn("", text)
+    return text, n_env, n_hooks + n_auto + n_mcp
 
 
 def map_system_texts(m, fn):

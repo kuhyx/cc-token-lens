@@ -66,7 +66,7 @@ class SetupRoundTrip(unittest.TestCase):
         sys.path.insert(0, ROOT)
         from claude_setup import profile
         self.assertEqual(json.loads(s["env"]["CLAUDE_CODE_REMOVE_PROMPT_STRINGS"]), profile.REMOVE_PROMPT_STRINGS)
-        self.assertIn("McpTaskCheck", s["permissions"]["deny"])
+        self.assertIn("SendToProject", s["permissions"]["deny"])
         # the release pipeline's, and those cc_strip_proxy defers (cc_strip_defer.UNDENIED)
         for tool in ("Skill", "ToolSearch", "TaskStop", "Agent", "Monitor", "Workflow", "AskUserQuestion"):
             self.assertNotIn(tool, s["permissions"]["deny"])

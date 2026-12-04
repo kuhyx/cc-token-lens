@@ -14,7 +14,7 @@ WRAPPER_MARK = "cctl:wrapper"
 
 # Sent in full by Claude Code. Deferred, each costs only its name in the deferred-tools list:
 # 4-10 tokens (count_tokens, Opus 5.5, 2026-12-01) instead of 621-2,038 for the definition.
-# Rule: a tool goes here (or out of profile.DENY_TOOLS) only if its list entry costs <= 20 tokens.
+# Rule: a tool goes here (or out of profile.DENY_TOOLS) only if its name in the list costs <= 10 tokens.
 # Not Artifact (and ArtifactComments/ArtifactData): enabling it (profile "enableArtifact") also puts a ~140-token
 # paragraph about it in the system prompt, deferred or not.
 DEFER = frozenset({"Agent", "AskUserQuestion", "ListAgents", "ReportFindings", "ScheduleWakeup", "Skill",
@@ -23,8 +23,13 @@ DEFER = frozenset({"Agent", "AskUserQuestion", "ListAgents", "ReportFindings", "
 # No longer denied in settings.json, for the wrapper's sake (profile.DENY_TOOLS). Elsewhere they stay out
 # of the deferred-tools list and deferred, so they cost nothing there either.
 UNDENIED = frozenset({"AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync", "EnterPlanMode", "EnterWorktree", "ExitPlanMode",
-                      "ExitWorktree", "NotebookEdit", "PushNotification", "RemoteTrigger", "ScheduleWakeup",
+                      "ExitWorktree", "McpTaskCheck", "NotebookEdit", "PushNotification", "RemoteTrigger", "ScheduleWakeup",
                       "Workflow"})
+
+# The wrapper's deferred-tools list: this header, then every name on ONE line ("Agent AskUserQuestion ..."), no
+# descriptions. Claude Code's header is ~84 tokens and one name per line costs a newline token each; this way every
+# name costs 4-10 tokens (count_tokens, 2026-12-04). ToolSearch's own description explains the select: query.
+LIST_HEAD = "The following deferred tools are now available via ToolSearch (load a schema before calling the tool):\n"
 
 # One tool per line, "Name" or "Name: what it is for", up to the blank line after them.
 DEF_RE = re.compile(r"^(The following deferred tools[^\n]*\n)((?:[^\n]+(?:\n|\Z))*)", re.M)
@@ -47,15 +52,16 @@ def defer_tools(tools, messages, wrapper):
 
     wrapper: DEFER tools get defer_loading and a line in the first deferred-tools list; the skills and
     agent lists move from the messages into the Skill/Agent description, so they arrive with the tool.
-    Otherwise: UNDENIED tools get defer_loading and leave every deferred-tools list.
+    Otherwise (a session the wrapper did not start, e.g. a script's plain `claude -p`): DEFER and UNDENIED tools
+    get defer_loading and leave every deferred-tools list, and the skills and agent lists are dropped.
     """
     stats = {"defer": 0, "unlisted": 0}
     names = {t.get("name") for t in tools if isinstance(t, dict)}
     if "ToolSearch" not in names:  # nothing could load a deferred tool (and the API rejects defer_loading)
         return tools, messages, stats
-    hide = (DEFER & names) if wrapper else (UNDENIED & names)
+    hide = (DEFER & names) if wrapper else ((DEFER | UNDENIED) & names)
     add = sorted(DEFER & names) if wrapper else []
-    moved = {tool: [] for tool in LISTS if wrapper and tool in DEFER & names}
+    moved = {tool: [] for tool in LISTS if tool in DEFER & names}  # elsewhere collected, then dropped
     listed = [False]
 
     def fn(text):
@@ -72,9 +78,11 @@ def defer_tools(tools, messages, wrapper):
                 if listed[0]:  # a later list (tools added mid-session) stays as Claude Code wrote it
                     return m.group(0)
                 listed[0] = True
-                new = sorted(set(lines) | {n for n in add if n not in map(_name, lines)}, key=_name)
+                text = LIST_HEAD + " ".join(sorted({_name(ln) for ln in lines} | set(add))) + "\n"
+                changed |= text != m.group(0)
+                return text
             else:
-                new = [ln for ln in lines if _name(ln) not in UNDENIED]
+                new = [ln for ln in lines if _name(ln) not in DEFER | UNDENIED]
                 stats["unlisted"] += len(lines) - len(new)
                 if not new:
                     changed = True
@@ -96,7 +104,7 @@ def defer_tools(tools, messages, wrapper):
         if isinstance(t, dict) and t.get("name") in hide and not t.get("defer_loading"):
             t = {**t, "defer_loading": True}
             stats["defer"] += 1
-        if isinstance(t, dict) and moved.get(t.get("name")):
+        if wrapper and isinstance(t, dict) and moved.get(t.get("name")):
             t = {**t, "description": t.get("description", "").rstrip("\n") + "\n\n"
                  + "\n".join(x.strip("\n") for x in moved[t["name"]])}
         new_tools.append(t)

@@ -35,8 +35,8 @@ class Defer(unittest.TestCase):
         self.assertEqual([t["name"] for t in new if t.get("defer_loading")], ["Skill", "Workflow"])
         self.assertEqual(st["defer"], 2)
         self.assertEqual(msgs[0]["content"][0]["text"],
-                         "The following deferred tools are now available via ToolSearch:\n"
-                         "LSP\nNotebookEdit\nSkill\nWorkflow\n\n", "names join the first list; skills list leaves")
+                         sys.modules["cc_strip_defer"].LIST_HEAD + "LSP NotebookEdit Skill Workflow\n\n",
+                         "names join the first list, on one line; skills list leaves")
         self.assertEqual(msgs[2], later, "a later list stays as Claude Code wrote it")
         skill = next(t for t in new if t["name"] == "Skill")
         self.assertEqual(skill["description"], "Skill does things\n\n" + skills.strip("\n"))
@@ -47,11 +47,15 @@ class Defer(unittest.TestCase):
         tools = [tool("ToolSearch"), tool("Workflow"), tool("NotebookEdit", defer_loading=True), tool("Skill")]
         deferred = ("The following deferred tools are now available via ToolSearch:\nLSP\n"
                     "NotebookEdit\nRemoteTrigger: triggers\n\n")
-        msgs = [{"role": "system", "content": [{"type": "text", "text": deferred}]}]
+        skills = "The following skills are available for use with the Skill tool:\n\n- a: b\n\n"
+        msgs = [{"role": "system", "content": [{"type": "text", "text": deferred + skills}]}]
         new, out, st = self.p.defer_tools(tools, msgs, 0)
-        self.assertEqual([t["name"] for t in new if t.get("defer_loading")], ["Workflow", "NotebookEdit"])
-        self.assertEqual(out[0]["content"][0]["text"], "The following deferred tools are now available via ToolSearch:\nLSP\n\n")
-        self.assertEqual((st["defer"], st["unlisted"]), (1, 2))
+        self.assertEqual([t["name"] for t in new if t.get("defer_loading")], ["Workflow", "NotebookEdit", "Skill"],
+                         "DEFER tools too: a script's plain `claude -p` must not get Skill/Agent in full")
+        self.assertEqual(out[0]["content"][0]["text"], "The following deferred tools are now available via ToolSearch:\nLSP\n\n",
+                         "and the skills list goes")
+        self.assertEqual(next(t for t in new if t["name"] == "Skill")["description"], "")
+        self.assertEqual((st["defer"], st["unlisted"]), (2, 2))
         only = [{"role": "system", "content": "The following deferred tools are now available via ToolSearch:\nCronList\n"}]
         self.assertEqual(self.p.defer_tools(tools, only, 0)[1], [], "a list left empty goes, never sent empty")
 

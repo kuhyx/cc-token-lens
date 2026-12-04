@@ -62,16 +62,15 @@ REMOVE_PROMPT_STRINGS = [
     "If you need the user to run a shell command themselves (e.g., an interactive login like `gcloud auth login`), suggest they type `! <command>` in the prompt — the `!` prefix runs the command in this session so its output lands directly in the conversation.",
 ]
 
-# Every session reads this list, release-pipeline runs too. Tools whose line in the deferred-tools list
-# costs <= 20 tokens are NOT here: cc_strip_proxy defers them in `claude` wrapper sessions (cc_strip_defer:
-# DEFER, UNDENIED) and keeps them unlisted elsewhere. Still denied: McpTaskCheck (its line costs 67), and
-# tools no capture has shown (so never measured).
+# Every session reads this list, release-pipeline runs too. Tools whose name in the deferred-tools list
+# costs <= 10 tokens are NOT here: cc_strip_proxy defers them in `claude` wrapper sessions (cc_strip_defer:
+# DEFER, UNDENIED; names only, so McpTaskCheck's 67-token line costs ~7) and keeps them unlisted elsewhere.
+# Still denied: tools no capture has shown (so never measured).
 DENY_TOOLS = [
     "SendToProject",
     "EndConversation",
     "FetchInboxMessage",
     "SendUserFile",
-    "McpTaskCheck",
     "ListMcpResourcesTool",
     "ReadMcpResourceDirTool",
     "SendToProjectContext",

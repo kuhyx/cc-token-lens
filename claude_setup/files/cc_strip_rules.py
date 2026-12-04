@@ -4,7 +4,7 @@ import copy
 import re
 
 from cc_strip_conf import KEEP_EMAIL
-from cc_strip_context import strip_context_message, strip_system_env
+from cc_strip_context import strip_context, strip_context_message, strip_system_env
 from cc_strip_defer import defer_tools, split_mark  # noqa: F401 (defer_tools: for the server and the lens)
 from cc_strip_specs import DROP, KEEP, TOOL_SPECS
 
@@ -25,8 +25,12 @@ def _texts(content):
 
 
 def _is_env(msg):
+    """Nothing but the Environment section. Claude Code 2.1.336 opens the system message that also carries the
+    deferred-tools list, the agent and skill lists and the date with it: that one is cut in place
+    (strip_context_message), not dropped whole."""
     t = _texts(msg.get("content", []))
-    return bool(t) and all(x.startswith(("# Environment\n", "# Environment update")) for x in t)
+    return bool(t) and all(x.startswith("# Environment update")
+                           or (x.startswith("# Environment\n") and not strip_context(x)[0].strip()) for x in t)
 
 
 def _strip_email(text):
