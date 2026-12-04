@@ -43,7 +43,9 @@ def _nvm_node():
     return None
 
 
-def _alive(url, timeout=0.5):
+def _alive(url, timeout=3.0):
+    # /api/folders scans the Claude projects dir and routinely takes ~0.3s; a tight timeout
+    # makes a healthy server look dead, and a second one then dies on EADDRINUSE.
     try:
         with urllib.request.urlopen(url + "/api/folders", timeout=timeout) as r:
             return r.status == 200
@@ -142,7 +144,7 @@ def start_server(port, dev, log=print):
             log("restarting the running server (mode or build changed)")
             _kill(st["pid"])
             for _ in range(50):
-                if not _alive(url, 0.2):
+                if not _alive(url, 1.0):
                     break
                 time.sleep(0.1)
         else:
@@ -158,14 +160,19 @@ def start_server(port, dev, log=print):
     logpath = os.path.join(STATE, "server.log")
     with open(logpath, "ab") as logf:
         p = _detached_popen(cmd, env, logf)
-    with open(SERVER_STATE, "w", encoding="utf-8") as f:
-        json.dump(dict(want, pid=p.pid, port=port), f)
-    for _ in range(300):
-        if _alive(url, 0.3):
-            return url
+    deadline = time.time() + 30
+    while time.time() < deadline:
         if p.poll() is not None:
             break
+        if _alive(url):
+            if p.poll() is None:  # record it only if our process is the one serving
+                with open(SERVER_STATE, "w", encoding="utf-8") as f:
+                    json.dump(dict(want, pid=p.pid, port=port), f)
+            return url
         time.sleep(0.1)
+    # Our process exited (e.g. EADDRINUSE): reuse whatever is already serving the port.
+    if _alive(url, 5.0):
+        return url
     # astro >= 7 runs one dev server per project: reuse the one already running.
     with open(logpath, encoding="utf-8", errors="replace") as f:
         f.seek(max(0, os.path.getsize(logpath) - 4000))
