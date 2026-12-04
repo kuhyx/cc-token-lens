@@ -63,12 +63,48 @@ def _record(msg_id, st):
 PENDING_FILE = os.path.join(CACHE_DIR, "pending.json")
 
 
+# Never cleared by the proxy: one JSON line {"first_seen", "tool", "text"} per distinct piece ever
+# sent unshortened. pending.json only reflects the latest request, so a piece Claude Code sends in
+# some requests only (e.g. a parameter behind a mode or flag) can vanish from it before anyone
+# looks; this log keeps it. Delete the file to start over.
+PENDING_LOG = os.path.join(CACHE_DIR, "pending.log")
+
+
+def _append_pending_log(unmatched):
+    """Add the (tool, text) pairs not yet in pending.log. Caller holds _log_lock."""
+    seen = set()
+    try:
+        with open(PENDING_LOG) as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                    seen.add((e.get("tool"), e.get("text")))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    new = sorted(set(unmatched) - seen)
+    if not new:
+        return
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    os.makedirs(os.path.dirname(PENDING_LOG), exist_ok=True)
+    with open(PENDING_LOG, "a") as f:
+        for tool, text in new:
+            f.write(json.dumps({"first_seen": ts, "tool": tool, "text": text}, ensure_ascii=False) + "\n")
+
+
 def _update_pending(present, unmatched):
     """pending.json = {tool: [texts sent unshortened]} for the TOOL_SPECS tools of the latest
     request that carried them. Read by ~/.claude/hooks/cc_strip_pending.py, which tells the
-    model (and so the user) about it. Tools fixed in TOOL_SPECS drop out on the next request."""
+    model (and so the user) about it. Tools fixed in TOOL_SPECS drop out on the next request.
+    Every distinct piece is also kept in pending.log (see PENDING_LOG)."""
     by_tool = {t: sorted({x for n, x in unmatched if n == t}) for t in present}
     with _log_lock:
+        if unmatched:
+            try:
+                _append_pending_log(unmatched)
+            except OSError as e:
+                _log(f"cannot write {PENDING_LOG}: {e}")
         try:
             with open(PENDING_FILE) as f:
                 cur = json.load(f)
@@ -84,7 +120,8 @@ def _update_pending(present, unmatched):
             json.dump(new, f, ensure_ascii=False, indent=1)
         os.replace(tmp, PENDING_FILE)
     if new:
-        _log(f"tool text sent unshortened: {sum(map(len, new.values()))} piece(s), see {PENDING_FILE}")
+        _log(f"tool text sent unshortened: {sum(map(len, new.values()))} piece(s), see {PENDING_FILE} "
+             f"(all ever seen: {PENDING_LOG})")
 
 
 def _conn():

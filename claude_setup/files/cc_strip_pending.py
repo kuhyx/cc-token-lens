@@ -12,6 +12,8 @@ import hashlib, json, os, sys
 
 PENDING = os.environ.get("CC_STRIP_PENDING") or os.path.expanduser("~/.claude/cache/cc_strip_proxy/pending.json")
 TOLD = PENDING + ".told"  # "<session_id> <pending hash>" lines: one note per session per change
+# every piece ever sent unshortened (pending.json can be emptied by the next request)
+PENDING_LOG = os.path.join(os.path.dirname(PENDING), "pending.log")
 
 
 def main():
@@ -43,7 +45,9 @@ def main():
     note = (f"cc_strip_proxy: Claude Code changed tool text it can't shorten yet, so {n} piece(s) "
             f"(~{chars // 4} tokens per request) are sent at full length in {', '.join(sorted(pending))}. "
             f"Start your reply with one line telling the user this and offering to add short versions "
-            f"to TOOL_SPECS in ~/.claude/scripts/cc_strip_specs.py (list: {PENDING}).")
+            f"to TOOL_SPECS in ~/.claude/scripts/cc_strip_specs.py (list: {PENDING}; it only reflects "
+            f"the latest request and may be empty by now, so take the texts from {PENDING_LOG}, one "
+            f"JSON line per piece ever seen, and check each against TOOL_SPECS).")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": note}}))
 
 

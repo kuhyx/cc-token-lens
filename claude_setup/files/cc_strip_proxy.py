@@ -10,7 +10,8 @@ On POST /v1/messages it removes, before forwarding:
   * the -p (Agent SDK) identity line, replaced by the interactive Claude Code one
   * long tool texts (Bash), replaced piece by piece with shorter wording (TOOL_SPECS);
     pieces it doesn't know are sent as they are and listed in pending.json, which a
-    UserPromptSubmit hook (~/.claude/hooks/cc_strip_pending.py) puts in front of the model
+    UserPromptSubmit hook (~/.claude/hooks/cc_strip_pending.py) puts in front of the model;
+    pending.log keeps every such piece ever seen (pending.json only shows the latest request)
 Everything else (headers incl. auth, system prompt, tools, other endpoints, the streamed
 response) passes through untouched; a body it can't parse is forwarded as-is.
 
