@@ -52,7 +52,8 @@ import sys
 import threading
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # modules sit next to this file
+# modules sit next to this file: here, else where a linked install's symlink points (one added since the last setup install)
+sys.path[:0] = dict.fromkeys([os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))])
 
 from cc_strip_conf import CACHE_DIR, CERT_DIR, PORT, UPSTREAM
 from cc_strip_rules import defer_tools, strip_messages, strip_system, strip_tools  # noqa: F401
@@ -105,7 +106,15 @@ def _watchdog():
 SELF = os.path.abspath(__file__)
 # The proxy is this file plus these modules beside it; a change to any of them reloads it.
 MODULES = ("cc_strip_conf", "cc_strip_context", "cc_strip_defer", "cc_strip_rules", "cc_strip_specs", "cc_strip_server")
-PARTS = [SELF] + [os.path.join(os.path.dirname(SELF), m + ".py") for m in MODULES]
+
+
+def _parts():
+    """SELF and each module where the import finds it: beside SELF, else in the folder SELF's symlink points into.
+    Looked up on every check, so a module that `setup install` links later is watched from then on."""
+    dirs = list(dict.fromkeys([os.path.dirname(SELF), os.path.dirname(os.path.realpath(SELF))]))
+    found = [next((p for p in (os.path.join(d, m + ".py") for d in dirs) if os.path.isfile(p)),
+                  os.path.join(dirs[0], m + ".py")) for m in MODULES]
+    return [SELF] + found
 
 
 LISTEN_FD_ENV = "CC_STRIP_LISTEN_FD"
@@ -121,7 +130,7 @@ SELFTEST = ("import importlib.util,sys;s=importlib.util.spec_from_file_location(
 def _digest():
     try:
         h = hashlib.sha256()
-        for p in PARTS:
+        for p in _parts():
             with open(p, "rb") as f:
                 h.update(f.read())
         return h.hexdigest()
@@ -135,7 +144,7 @@ def _argv():
 
 
 def _reloader(srv, cur):
-    """Re-exec this process when PARTS change and the new file passes SELFTEST."""
+    """Re-exec this process when _parts() change and the new file passes SELFTEST."""
     bad = None
     while True:
         time.sleep(2)

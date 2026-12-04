@@ -204,5 +204,39 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("hello", json.dumps(sent["messages"]))
 
 
+@unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
+class LinkedInstallMissingModule(unittest.TestCase):
+    """A --link install made before a module existed: the scripts that import it find it in the checkout
+    their symlinks point into, with no `setup install` after the pull."""
+
+    OLD = ("cc_strip_proxy", "cc_strip_conf", "cc_strip_rules", "cc_strip_server", "cc_strip_specs",
+           "cc_guard", "cc_continue_launch")
+
+    def setUp(self):
+        self.d = os.path.realpath(__import__("tempfile").mkdtemp())
+        self.addCleanup(shutil.rmtree, self.d)
+        for n in self.OLD:
+            os.symlink(os.path.join(FILES, n + ".py"), os.path.join(self.d, n + ".py"))
+
+    def _run(self, code, stdin=""):
+        r = subprocess.run([sys.executable, "-I", "-c", code], input=stdin, capture_output=True, text=True, timeout=60,
+                           check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_proxy_imports_and_watches_the_unlinked_module(self):
+        out = self._run("import importlib.util,json,sys;s=importlib.util.spec_from_file_location('p',sys.argv[1]);"
+                        "p=importlib.util.module_from_spec(s);s.loader.exec_module(p);"
+                        "p.strip_messages([{'role':'user','content':'hi'}]);print(json.dumps(p._parts()))"
+                        .replace("sys.argv[1]", repr(os.path.join(self.d, "cc_strip_proxy.py"))))
+        parts = json.loads(out)
+        self.assertIn(os.path.join(FILES, "cc_strip_context.py"), [os.path.realpath(p) for p in parts])
+        self.assertIn(os.path.join(self.d, "cc_strip_rules.py"), parts)  # a linked one: watched where it is installed
+
+    def test_guard_and_continue_launch_import(self):
+        self._run(f"import runpy;runpy.run_path({os.path.join(self.d, 'cc_guard.py')!r}, run_name='not_main')")
+        self._run(f"import runpy;runpy.run_path({os.path.join(self.d, 'cc_continue_launch.py')!r}, run_name='not_main')")
+
+
 if __name__ == "__main__":
     unittest.main()

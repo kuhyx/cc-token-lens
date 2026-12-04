@@ -12,7 +12,8 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the other cc_guard_*.py
+# the other cc_guard_*.py: here, else where a linked install's symlink points (one added since the last setup install)
+sys.path[:0] = dict.fromkeys([os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))])
 from cc_guard_common import env_int, text_stats  # noqa: E402
 
 

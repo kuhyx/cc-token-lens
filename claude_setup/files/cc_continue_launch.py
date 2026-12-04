@@ -45,7 +45,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)  # cc_continue_routes.py
+# cc_continue_routes.py: here, else where a linked install's symlink points (one added since the last setup install)
+sys.path[:0] = dict.fromkeys([HERE, os.path.dirname(os.path.realpath(__file__))])
 from cc_continue_routes import ROUTES, _notify  # noqa: E402 (needs the sys.path line)
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.path.join(HOME, ".claude")

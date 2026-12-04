@@ -13,7 +13,8 @@ import sys
 import time
 import uuid
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # cc_continue_linux.py
+# cc_continue_linux.py: here, else where a linked install's symlink points (one added since the last setup install)
+sys.path[:0] = dict.fromkeys([os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))])
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 # Linux/BSD emulators: how each one takes a working dir and a command (argv after it).
