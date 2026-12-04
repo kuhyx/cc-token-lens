@@ -62,18 +62,12 @@ REMOVE_PROMPT_STRINGS = [
     "If you need the user to run a shell command themselves (e.g., an interactive login like `gcloud auth login`), suggest they type `! <command>` in the prompt — the `!` prefix runs the command in this session so its output lands directly in the conversation.",
 ]
 
-# Every session reads this list, release-pipeline runs too. Tools whose name in the deferred-tools list
-# costs <= 10 tokens are NOT here: cc_strip_proxy defers them in `claude` wrapper sessions (cc_strip_defer:
-# DEFER, UNDENIED; names only, so McpTaskCheck's 67-token line costs ~7) and keeps them unlisted elsewhere.
-# Still denied: tools no capture has shown (so never measured).
+# Every session reads this list, release-pipeline runs too. No tool that Claude Code puts in the deferred-tools
+# list is here: there it costs only its name (4-10 tokens), cc_strip_proxy defers it in `claude` wrapper sessions
+# (cc_strip_defer: DEFER, UNDENIED; names only, so McpTaskCheck's 67-token line costs ~7) and keeps it unlisted
+# elsewhere. Still denied: tools Claude Code would send in full (WaitForMcpServers: no shouldDefer in 2.1.336),
+# or that no capture or tool definition has shown.
 DENY_TOOLS = [
-    "SendToProject",
-    "EndConversation",
-    "FetchInboxMessage",
-    "SendUserFile",
-    "ListMcpResourcesTool",
-    "ReadMcpResourceDirTool",
-    "SendToProjectContext",
     "WaitForMcpServers",
     "SendFeedback",
     "Agent(claude-code-guide)",  # interactive-only subagent type; -p never lists it

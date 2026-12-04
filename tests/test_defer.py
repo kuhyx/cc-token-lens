@@ -42,6 +42,20 @@ class Defer(unittest.TestCase):
         self.assertEqual(skill["description"], "Skill does things\n\n" + skills.strip("\n"))
         self.assertNotIn("defer_loading", tools[2], "input must not be modified")
 
+    def test_list_ends_at_the_first_line_that_is_not_a_tool(self):
+        tool = lambda n: {"name": n, "description": "", "input_schema": {}}  # noqa: E731
+        tools = [tool("ToolSearch"), tool("Workflow")]
+        text = ("The following deferred tools are now available via ToolSearch:\nWebFetch\nMcpTaskCheck: checks a task\n"
+                "mcp__my-server__do.it\nare you sure: it is ok there is no new line?\nIMPORTANT: keep this\n")
+        msgs = [{"role": "system", "content": [{"type": "text", "text": text}]}]
+        out = self.p.defer_tools(tools, msgs, 1)[1]
+        self.assertEqual(out[0]["content"][0]["text"], sys.modules["cc_strip_defer"].LIST_HEAD
+                         + "McpTaskCheck WebFetch Workflow mcp__my-server__do.it\n"
+                         + "are you sure: it is ok there is no new line?\nIMPORTANT: keep this\n",
+                         "a line with a space before any colon ends the list; it and all after it stay as they were")
+        out = self.p.defer_tools(tools, msgs, 0)[1]
+        self.assertEqual(out[0]["content"][0]["text"], text.replace("McpTaskCheck: checks a task\n", ""))
+
     def test_other_sessions_keep_undenied_tools_unlisted(self):
         tool = lambda n, **k: {"name": n, "description": "", "input_schema": {}, **k}  # noqa: E731
         tools = [tool("ToolSearch"), tool("Workflow"), tool("NotebookEdit", defer_loading=True), tool("Skill")]

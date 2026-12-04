@@ -66,9 +66,10 @@ class SetupRoundTrip(unittest.TestCase):
         sys.path.insert(0, ROOT)
         from claude_setup import profile
         self.assertEqual(json.loads(s["env"]["CLAUDE_CODE_REMOVE_PROMPT_STRINGS"]), profile.REMOVE_PROMPT_STRINGS)
-        self.assertIn("SendToProject", s["permissions"]["deny"])
-        # the release pipeline's, and those cc_strip_proxy defers (cc_strip_defer.UNDENIED)
-        for tool in ("Skill", "ToolSearch", "TaskStop", "Agent", "Monitor", "Workflow", "AskUserQuestion"):
+        self.assertIn("WaitForMcpServers", s["permissions"]["deny"])  # sent in full, not deferred
+        # the release pipeline's, and every tool in the deferred-tools list (cc_strip_defer.UNDENIED)
+        for tool in ("Skill", "ToolSearch", "TaskStop", "Agent", "Monitor", "Workflow", "AskUserQuestion",
+                     "EndConversation", "FetchInboxMessage", "SendUserFile", "SendToProject", "ListMcpResourcesTool"):
             self.assertNotIn(tool, s["permissions"]["deny"])
         self.assertEqual(s["permissions"]["deny"].count("Write"), 1)
         self.assertTrue(any("cc_strip_pending.py" in h["command"] for g in s["hooks"]["UserPromptSubmit"] for h in g["hooks"]))

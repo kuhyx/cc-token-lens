@@ -21,18 +21,23 @@ DEFER = frozenset({"Agent", "AskUserQuestion", "ListAgents", "ReportFindings", "
                    "Workflow"})
 
 # No longer denied in settings.json, for the wrapper's sake (profile.DENY_TOOLS). Elsewhere they stay out
-# of the deferred-tools list and deferred, so they cost nothing there either.
-UNDENIED = frozenset({"AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync", "EnterPlanMode", "EnterWorktree", "ExitPlanMode",
-                      "ExitWorktree", "McpTaskCheck", "NotebookEdit", "PushNotification", "RemoteTrigger", "ScheduleWakeup",
-                      "Workflow"})
+# of the deferred-tools list and deferred, so they cost nothing there either. Every tool Claude Code puts in
+# the deferred-tools list belongs here: the ones no capture shows yet are shouldDefer:!0 in 2.1.336's own tool
+# definitions (SendToProject*, EndConversation, the MCP resource tools: those only with a server that has them).
+UNDENIED = frozenset({"AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync", "EndConversation",
+                      "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree", "FetchInboxMessage",
+                      "ListMcpResourcesTool", "McpTaskCheck", "NotebookEdit", "PushNotification",
+                      "ReadMcpResourceDirTool", "ReadMcpResourceTool", "RemoteTrigger", "ScheduleWakeup",
+                      "SendToProject", "SendToProjectContext", "SendUserFile", "Workflow"})
 
 # The wrapper's deferred-tools list: this header, then every name on ONE line ("Agent AskUserQuestion ..."), no
 # descriptions. Claude Code's header is ~84 tokens and one name per line costs a newline token each; this way every
 # name costs 4-10 tokens (count_tokens, 2026-12-04). ToolSearch's own description explains the select: query.
 LIST_HEAD = "The following deferred tools are now available via ToolSearch (load a schema before calling the tool):\n"
 
-# One tool per line, "Name" or "Name: what it is for", up to the blank line after them.
-DEF_RE = re.compile(r"^(The following deferred tools[^\n]*\n)((?:[^\n]+(?:\n|\Z))*)", re.M)
+# One tool per line, "Name" or "Name: what it is for", up to the first line that is not one (a blank line, or
+# text that follows the list with no blank line between: a name has no space, so prose ends the list there).
+DEF_RE = re.compile(r"^(The following deferred tools[^\n]*\n)((?:[\w.-]+(?:: [^\n]*)?(?:\n|\Z))*)", re.M)
 
 
 def split_mark(text):
