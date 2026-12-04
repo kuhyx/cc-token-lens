@@ -56,6 +56,24 @@ class Defer(unittest.TestCase):
         out = self.p.defer_tools(tools, msgs, 0)[1]
         self.assertEqual(out[0]["content"][0]["text"], text.replace("McpTaskCheck: checks a task\n", ""))
 
+    def test_session_specific_tools_stay_out_of_the_list(self):
+        tool = lambda n: {"name": n, "description": "", "input_schema": {}}  # noqa: E731
+        tools = [tool("ToolSearch"), tool("AskUserQuestion")]
+        text = "The following deferred tools are now available via ToolSearch:\nEnterPlanMode\nListMcpResourcesTool\nWebFetch\n"
+        new, out, _ = self.p.defer_tools(tools, [{"role": "system", "content": text}], 1)
+        self.assertEqual(out[0]["content"], sys.modules["cc_strip_defer"].LIST_HEAD + "WebFetch\n",
+                         "interactive-only and MCP-resource tools: same list in every session")
+        self.assertTrue(new[1].get("defer_loading"), "still deferred, so ToolSearch can load it")
+
+    def test_default_prompt_leftover_block_goes_appended_text_stays(self):
+        ident = {"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK."}
+        left = {"type": "text", "text": "\n\n\n - \n -   \n\n# Environment\n - \n\n", "cache_control": {"type": "ephemeral"}}
+        out, st = self.p.strip_system([ident, left])
+        self.assertEqual(out, [{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude.",
+                                "cache_control": {"type": "ephemeral"}}])
+        out, _ = self.p.strip_system([ident, {**left, "text": left["text"] + "Appended - by a script.\n\nSecond."}])
+        self.assertEqual(out[1]["text"], "Appended - by a script.\n\nSecond.")
+
     def test_other_sessions_keep_undenied_tools_unlisted(self):
         tool = lambda n, **k: {"name": n, "description": "", "input_schema": {}, **k}  # noqa: E731
         tools = [tool("ToolSearch"), tool("Workflow"), tool("NotebookEdit", defer_loading=True), tool("Skill")]

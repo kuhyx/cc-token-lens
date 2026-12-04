@@ -162,7 +162,7 @@ class H(BaseHTTPRequestHandler):
                     body["system"], sst = strip_system(body["system"])
                     st.update(sst)
                 if "tools" in body:  # after strip_system, which says whether the wrapper started the session
-                    body["tools"], body["messages"], dst = defer_tools(body["tools"], body["messages"], st.get("wrapper"))
+                    body["tools"], body["messages"], dst = defer_tools(body["tools"], body["messages"], 1)  # every session as the wrapper's: same request everywhere
                     st.update(dst)
                 new = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
                 if DUMP:

@@ -121,7 +121,13 @@ DROP_PARAMS = {"Agent": ("run_in_background",)}
 IDENTITY_SUBS = {
     "You are a Claude agent, built on Anthropic's Claude Agent SDK.":
         "You are Claude Code, Anthropic's official CLI for Claude.",
+    "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.":  # -p with
+        "You are Claude Code, Anthropic's official CLI for Claude.",  # --append-system-prompt
 }
+
+# What CLAUDE_CODE_REMOVE_PROMPT_STRINGS leaves of Claude Code's default prompt: " - " bullets with their text
+# removed. A block left with nothing else goes (same request as the wrapper's); appended text stays.
+BULLET_LEFT_RE = re.compile(r"^[ \t]*-[ \t]*\n", re.M)
 
 
 def strip_system(system):
@@ -150,6 +156,14 @@ def strip_system(system):
                     if "cache_control" in b and out and isinstance(out[-1], dict) and "cache_control" not in out[-1]:
                         out[-1] = {**out[-1], "cache_control": b["cache_control"]}
                     continue
+        if out and isinstance(b, dict) and b.get("type") == "text" and BULLET_LEFT_RE.search(b.get("text", "")):
+            t = BULLET_LEFT_RE.sub("", b["text"]).strip("\n")
+            stats["leftover"] = stats.get("leftover", 0) + 1
+            if not t.strip():
+                if "cache_control" in b and isinstance(out[-1], dict) and "cache_control" not in out[-1]:
+                    out[-1] = {**out[-1], "cache_control": b["cache_control"]}
+                continue
+            b = {**b, "text": t}
         if isinstance(b, dict) and b.get("type") == "text" and b.get("text") in IDENTITY_SUBS:
             b = {**b, "text": IDENTITY_SUBS[b["text"]]}
             stats["identity"] += 1

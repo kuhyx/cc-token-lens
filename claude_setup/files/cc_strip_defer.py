@@ -30,6 +30,12 @@ UNDENIED = frozenset({"AskUserQuestion", "CronCreate", "CronDelete", "CronList",
                       "ReadMcpResourceDirTool", "ReadMcpResourceTool", "RemoteTrigger", "ScheduleWakeup",
                       "SendToProject", "SendToProjectContext", "SendUserFile", "Workflow"})
 
+# Only some sessions have these: interactive ones (the first five), or one with an MCP server that offers resources
+# (a plain `claude`, not the wrapper's --strict-mcp-config). Out of the list everywhere (still deferred, ToolSearch
+# loads them), so every session's request is the same: interactive or -p, wrapper or not.
+UNLISTED = frozenset({"AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "FetchInboxMessage", "SendUserFile",
+                      "ListMcpResourcesTool", "ReadMcpResourceDirTool", "ReadMcpResourceTool"})
+
 # The wrapper's deferred-tools list: this header, then every name on ONE line ("Agent AskUserQuestion ..."), no
 # descriptions. Claude Code's header is ~84 tokens and one name per line costs a newline token each; this way every
 # name costs 4-10 tokens (count_tokens, 2026-12-04). ToolSearch's own description explains the select: query.
@@ -64,7 +70,7 @@ def defer_tools(tools, messages, wrapper):
     names = {t.get("name") for t in tools if isinstance(t, dict)}
     if "ToolSearch" not in names:  # nothing could load a deferred tool (and the API rejects defer_loading)
         return tools, messages, stats
-    hide = (DEFER & names) if wrapper else ((DEFER | UNDENIED) & names)
+    hide = ((DEFER | UNLISTED) & names) if wrapper else ((DEFER | UNDENIED) & names)
     add = sorted(DEFER & names) if wrapper else []
     moved = {tool: [] for tool in LISTS if tool in DEFER & names}  # elsewhere collected, then dropped
     listed = [False]
@@ -83,7 +89,7 @@ def defer_tools(tools, messages, wrapper):
                 if listed[0]:  # a later list (tools added mid-session) stays as Claude Code wrote it
                     return m.group(0)
                 listed[0] = True
-                text = LIST_HEAD + " ".join(sorted({_name(ln) for ln in lines} | set(add))) + "\n"
+                text = LIST_HEAD + " ".join(sorted(({_name(ln) for ln in lines} | set(add)) - UNLISTED)) + "\n"
                 changed |= text != m.group(0)
                 return text
             else:
