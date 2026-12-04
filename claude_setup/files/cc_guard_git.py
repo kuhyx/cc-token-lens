@@ -2,8 +2,8 @@
 CC_GUARD_MAX_CHARS (15000) bytes, code and prose alike, so every file can be Read whole.
 
 Commit: staged files, plus what the same command stages (`-a`, `git add`). Push: files of
-commits on no remote yet. Exempt like the size note: lock files, build output, binaries;
-CC_GUARD_SIZE=0 lifts it.
+commits on no remote yet. Exempt like the size note: lock files, build output, binaries, and a
+repo whose origin CC_GUARD_SIZE_REPOS (a regex) does not match; CC_GUARD_SIZE=0 lifts it.
 """
 from __future__ import annotations
 

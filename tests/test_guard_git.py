@@ -81,6 +81,17 @@ class GuardGit(unittest.TestCase):
         self.env["CC_GUARD_SIZE"] = "0"
         self.assertIsNone(self.bash("git push"))
 
+    def test_size_repos_limits_the_rule_to_matching_origins(self):
+        self.put("big.py", 200)
+        self.git("add", "big.py")
+        self.git("commit", "-qm", "big", "--no-verify")
+        self.env["CC_GUARD_SIZE_REPOS"] = r"github\.com[:/]me/"
+        self.assertIn("push blocked", self.bash("git push"))  # no origin: still ours
+        self.git("remote", "add", "origin", "https://gitlab.com/team/app.git")
+        self.assertIsNone(self.bash("git push origin HEAD"))
+        self.git("remote", "set-url", "origin", "git@github.com:me/tool.git")
+        self.assertIn("push blocked", self.bash("git push origin HEAD"))
+
     def test_other_commands_and_dirs_ignored(self):
         self.put("big.py", 200)
         self.git("add", "big.py")
