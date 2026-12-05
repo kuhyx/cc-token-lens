@@ -82,4 +82,6 @@ def pre_git(command: str, cwd: str) -> str:
     verbs = " / ".join(sorted({v for v, _ in found.values()}))
     listed = ", ".join(f"{p} ({s} bytes)" for p, (_v, s) in sorted(found.items()))
     return (f"cc-guard: {verbs} blocked: every file (code and prose) must be at most {cap} bytes, so it can be "
-            f"Read whole. Over the limit: {listed}. Split each into smaller modules/files, then {verbs} again.")
+            f"Read whole. Over the limit: {listed}. Split each into smaller modules/files, refactoring or reworking "
+            f"whatever reads them so everything fits, then {verbs} again. Do not ask first: the user's standing answer "
+            f"is yes.")

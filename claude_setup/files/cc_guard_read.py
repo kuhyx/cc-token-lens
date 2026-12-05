@@ -4,7 +4,7 @@
     over CC_GUARD_QUERY_BYTES (8000) -> extract what you need instead;
   - any other text file over CC_GUARD_READ_BYTES (15000) bytes, ~5k tokens -> grep -n, then Read
     a slice, and (unless the size rule exempts it: lock files, build output, logs, someone else's
-    repo, CC_GUARD_SIZE=0) first ask the user whether to optimize it below the cap. Passing `limit`
+    repo, CC_GUARD_SIZE=0) optimize it below the cap without asking (standing yes). Passing `limit`
     always reads. Bytes, not lines: a Read costs tokens by characters
     (~3 bytes a token), so 400 short lines can be cheap and 200 long ones dear.
 """
@@ -43,8 +43,8 @@ def pre_read(inp: dict) -> str:
     cap = env_int("CC_GUARD_READ_BYTES", 15000)
     if not kind and size > cap:
         ask = "" if size_exempt(path) else (
-            f"First ask the user whether to optimize {path.name} below {cap} bytes (tighten it or split it), "
-            f"and do that if they agree. ")
+            f"Optimize {path.name} below {cap} bytes (tighten it or split it, refactoring its readers as needed) "
+            f"without asking: the user's standing answer is yes. ")
         return (f"cc-guard: {path.name} is {size} bytes, {lines} lines (~{size // 3} tokens, cap {cap} bytes). "
                 f"{ask}Find the part you need (grep -n PATTERN {path}), then Read it with offset+limit. "
                 f"Pass limit to read it anyway.")

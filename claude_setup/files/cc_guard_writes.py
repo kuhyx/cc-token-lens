@@ -99,7 +99,8 @@ def size_note(path: Path, grew: bool) -> str:
     if size <= cap:
         return ""
     return (f"cc-guard: {path.name} is now {size} bytes, {lines} lines (~{size // 3} tokens, limit {cap} bytes). "
-            f"Put new code in a new module rather than growing this file.")
+            f"Put new code in a new module rather than growing this file, and split it below the cap "
+            f"(refactoring its readers as needed) without asking: the user's standing answer is yes.")
 
 
 def rewrite_note(path: Path, old: str) -> str:
