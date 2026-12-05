@@ -33,16 +33,24 @@ fails to start falls through to the next one.
   headless   always works: a detached `claude -p` writing <handoff>.log, plus
              a desktop notification; resume it with `claude --resume <id>`
 Force one with CC_CONTINUE_ROUTE=<name> (it still falls back to headless).
+A route's word is not taken for it: after it reports success, the session must
+show up within $CC_CONTINUE_VERIFY seconds (default 30; 0 = trust the route):
+a process whose argument is the prompt or the tab's script (Linux /proc), or a
+new transcript holding the prompt. If none does, the next route is tried.
+(2026-12-05: `terminator --new-tab` exited 0, no tab ever opened, and the gate
+told the user work was "already continuing".)
 Prints one JSON line: {"route": ..., "detail": ...}.
 """
 from __future__ import annotations
 
+import glob
 import json
 import os
 import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # cc_continue_routes.py: here, else where a linked install's symlink points (one added since the last setup install)
@@ -148,6 +156,8 @@ def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = Fal
     routes = [r for r in ROUTES if not forced or r[0] in (forced, "headless")]
     if dry_run:
         return {"route": "dry-run", "detail": [n for n, _f in routes], "argv": argv, "script": ctx["script"]}
+    verify = float(os.environ.get("CC_CONTINUE_VERIFY", "30"))
+    before = transcripts() if verify > 0 else set()
     errors = []
     for name, fn in routes:
         try:
@@ -155,9 +165,64 @@ def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = Fal
         except Exception as e:  # a broken route must not stop the next one
             errors.append(f"{name}: {e!r}")
             continue
+        if detail and name != "headless" and verify > 0 and not wait_started(ctx, before, verify):
+            errors.append(f"{name}: reported {detail!r} but no session started within {verify:g}s")
+            continue
         if detail:
             return {"route": name, "detail": detail, "skipped_errors": errors}
     return {"route": "failed", "detail": "; ".join(errors)}
+
+
+# --------------------------------------------------------------------------
+# did the session really start?
+# --------------------------------------------------------------------------
+def transcripts() -> set[str]:
+    return set(glob.glob(os.path.join(CLAUDE_DIR, "projects", "*", "*.jsonl")))
+
+
+def _proc_argvs() -> list[list[str]]:
+    """argv of every readable process (Linux /proc); [] where there is none."""
+    try:
+        pids = [p for p in os.listdir("/proc") if p.isdigit()]
+    except OSError:
+        return []
+    out = []
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                out.append(f.read().decode("utf-8", "replace").split("\0"))
+        except OSError:
+            continue
+    return out
+
+
+def started(ctx: dict, before: set[str]) -> bool:
+    """The new session runs: claude (or the tab's sh) holds the prompt/script as an argument,
+    or a transcript created since `before` holds the prompt."""
+    prompt = ctx["argv"][-1]
+    marks = {prompt, ctx["script"]}
+    if any(marks.intersection(a) for a in _proc_argvs()):
+        return True
+    needles = {prompt, json.dumps(prompt)[1:-1], json.dumps(prompt, ensure_ascii=False)[1:-1]}
+    for path in transcripts() - before:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                head = f.read(200_000)
+        except OSError:
+            continue
+        if any(n in head for n in needles):
+            return True
+    return False
+
+
+def wait_started(ctx: dict, before: set[str], secs: float) -> bool:
+    deadline = time.monotonic() + secs
+    while True:
+        if started(ctx, before):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
 
 
 def main(argv: list[str]) -> int:
