@@ -86,7 +86,11 @@ class NotesAtTheCap(unittest.TestCase):
         self.assertLessEqual(len(handoff.encode()), 14_000)
 
     def test_a_subagents_call_is_not_the_stopped_one(self):
-        self.gate(agent_id="a1", tool_name="Bash", tool_input={"command": "echo from-a-subagent"})
+        # a subagent has its own context: the parent's cap lets it go on (2026-12-05: two agents were killed mid-commit)
+        r = self.gate(agent_id="a1", tool_name="Bash", tool_input={"command": "echo from-a-subagent"})
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "auto-sess-1.md")))
+        self.gate(tool_name="Bash", tool_input={"command": "echo next-step"})
         handoff = self.read()
         self.assertNotIn("echo from-a-subagent", handoff)
         self.assertIn("echo next-step", handoff[handoff.index("## INTERRUPTED"):])  # the main thread's, from the transcript

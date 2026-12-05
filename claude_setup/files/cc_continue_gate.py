@@ -95,8 +95,8 @@ def launch_state(memo: Path) -> str:
 
 def stopped_call(event: dict) -> dict | None:
     """The tool call a PreToolUse event asks about: the one the cap stops. The transcript often does not hold it yet.
-    A subagent's call is not it: the main thread's pending call is, and the transcript has that one."""
-    if event.get("hook_event_name") != "PreToolUse" or not event.get("tool_name") or event.get("agent_id"):
+    (A subagent's call never gets here: main() lets those pass.)"""
+    if event.get("hook_event_name") != "PreToolUse" or not event.get("tool_name"):
         return None
     return {"name": event["tool_name"], "input": event.get("tool_input") or {}}
 
@@ -173,6 +173,8 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
 def main() -> int:
     cap = int(os.environ.get("CC_CONTINUE_CAP", "150000"))
     event = json.load(sys.stdin)
+    if event.get("agent_id"):  # a subagent has its own context: the main thread's cap must not stop it mid-step
+        return 0               # (2026-12-05: two agents were killed mid-commit when their parent hit the cap)
     transcript = Path(event["transcript_path"])
     ctx, model = last_call(transcript)
     if ctx < cap:
