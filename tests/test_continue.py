@@ -14,13 +14,12 @@ HANDOFF = os.path.join(FILES, "cc_continue_handoff.py")
 LAUNCH = os.path.join(FILES, "cc_continue_launch.py")
 # Stands in for `claude`: answers --help, otherwise records how it was started.
 FAKE_CLAUDE = r'''
-import json, os, sys, time
+import json, os, sys
 if "--help" in sys.argv:
     print("  --name <name>  --model <m>")
     sys.exit(0)
 with open(os.environ["FAKE_CLAUDE_OUT"], "w", encoding="utf-8") as f:
     json.dump({"argv": sys.argv[1:], "cwd": os.getcwd()}, f)
-time.sleep(float(os.environ.get("FAKE_CLAUDE_SLEEP", "0")))  # stay up like a real session
 '''
 TERMINAL_VARS = ("TMUX", "STY", "ZELLIJ", "WEZTERM_PANE", "KITTY_WINDOW_ID", "TERM_PROGRAM", "WT_SESSION",
                  "DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "CC_CONTINUE_TERMINAL",

@@ -76,9 +76,11 @@ Where the new session opens: the first of these that applies and starts.
 Anything else: set a command template, e.g.
 `CC_CONTINUE_TERMINAL='footclient -D {cwd} sh -c {script}'` (`{script}` is the shell-quoted
 command line, `{cwd}` the folder). `CC_CONTINUE_ROUTE=tmux` (or any route name) forces
-one route. A route counts only once the session is seen running (its process, or a new
-transcript with the prompt) within `CC_CONTINUE_VERIFY` seconds (default 30, `0` trusts
-the route); otherwise the next route is tried. `CC_CONTINUE_CAP=200000` moves the cap, and `CC_CONTINUE=0` keeps the cap but
+one route. A route counts only once its new tab has started: the tab first deletes a
+one-shot ticket file next to the handoff. If that hasn't happened within
+`CC_CONTINUE_VERIFY` seconds (default 30, `0` trusts the route), the launcher deletes the
+ticket and tries the next route. A tab that opens later finds no ticket and starts
+nothing, so there is never a second session. `CC_CONTINUE_CAP=200000` moves the cap, and `CC_CONTINUE=0` keeps the cap but
 never opens a new session. A chain of automatic handoffs stops after 10
 (`CC_CONTINUE_MAX_DEPTH`).
 

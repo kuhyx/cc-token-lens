@@ -33,17 +33,18 @@ fails to start falls through to the next one.
   headless   always works: a detached `claude -p` writing <handoff>.log, plus
              a desktop notification; resume it with `claude --resume <id>`
 Force one with CC_CONTINUE_ROUTE=<name> (it still falls back to headless).
-A route's word is not taken for it: after it reports success, the session must
-show up within $CC_CONTINUE_VERIFY seconds (default 30; 0 = trust the route):
-a process whose argument is the prompt or the tab's script (Linux /proc), or a
-new transcript holding the prompt. If none does, the next route is tried.
+A route's word is not taken for it. Each terminal route gets a one-shot ticket
+file next to the handoff; its script deletes the ticket before it runs claude.
+If the ticket is still there after $CC_CONTINUE_VERIFY seconds (default 30;
+0 = trust the route), the launcher deletes it and tries the next route. A file
+is deleted once, so exactly one of them wins: a tab that opens late finds no
+ticket, says so and starts nothing, and there are never two sessions.
 (2026-12-05: `terminator --new-tab` exited 0, no tab ever opened, and the gate
 told the user work was "already continuing".)
 Prints one JSON line: {"route": ..., "detail": ...}.
 """
 from __future__ import annotations
 
-import glob
 import json
 import os
 import shlex
@@ -117,27 +118,39 @@ def clean_env() -> dict:
     return env
 
 
-def posix_script(argv: list[str], cwd: str) -> str:
-    """sh script: cd, ensure the proxy, run claude, then stay open in the user's shell."""
+# no parentheses: the .cmd echoes it inside a ( ... ) block
+SUPERSEDED = "This continuation already started elsewhere or was given up on here; nothing to do in this tab."
+
+
+def posix_script(argv: list[str], cwd: str, ticket: str | None = None) -> str:
+    """sh script: take the ticket, cd, ensure the proxy, run claude, then stay open in the user's shell."""
     # tmux/screen/zellij windows get their server's environment, not ours: drop the
     # capped session's runtime variables there too.
     # A Terminator tab is started by the running Terminator, with its PATH: pass ours.
     parts = [f"cd {shlex.quote(cwd)}", "unset " + " ".join(RUNTIME_ENV), f"export PATH={shlex.quote(clean_env()['PATH'])}"]
+    if ticket:  # first, before anything slow: unlink is atomic, so this tab or the launcher gets it, never both
+        parts.insert(0, f"rm -- {shlex.quote(ticket)} 2>/dev/null || {{ echo {shlex.quote(SUPERSEDED)}; "
+                        f"exec \"${{SHELL:-/bin/sh}}\" -i; }}")
     if os.path.isfile(CTL):
         parts.append(f"{shlex.quote(sys.executable)} {shlex.quote(CTL)} ensure")
     reset = r"printf '\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?2004l\033[?25h'; stty sane 2>/dev/null"
     return "; ".join(parts) + f"; {shlex.join(argv)}; {reset}; exec \"${{SHELL:-/bin/sh}}\" -i"
 
 
-def write_batch(argv: list[str], cwd: str, handoff: str) -> str:
-    """Windows: the same steps as a .cmd next to the handoff (no nested quoting)."""
+def write_batch(argv: list[str], cwd: str, handoff: str, ticket: str | None = None, route: str = "") -> str:
+    """Windows: the same steps as a .cmd next to the handoff (no nested quoting); one per route,
+    so a late window of an abandoned route never reads the next route's ticket."""
     def line(args):
         return subprocess.list2cmdline(args).replace("%", "%%")
-    lines = ["@echo off", "chcp 65001 >nul", f'cd /d "{cwd}"']
+    lines = ["@echo off", "chcp 65001 >nul"]
+    if ticket:  # rename is atomic and fails when the launcher already removed the ticket
+        lines += [f'move /y "{ticket}" "{ticket}.taken" >nul 2>&1 || (echo {SUPERSEDED} & goto :eof)',
+                  f'del "{ticket}.taken" >nul 2>&1']
+    lines.append(f'cd /d "{cwd}"')
     if os.path.isfile(CTL):
         lines.append(line([sys.executable, CTL, "ensure"]))
     lines.append(line(argv))
-    bat = os.path.splitext(handoff)[0] + ".cmd"
+    bat = os.path.splitext(handoff)[0] + (f".{route}" if route else "") + ".cmd"
     with open(bat, "w", encoding="utf-8", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")
     return bat
@@ -151,78 +164,63 @@ def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = Fal
     argv = session_args(handoff, model) + [f"Implement {handoff}"]
     stem = os.path.splitext(os.path.basename(handoff))[0]
     ctx = {"handoff": handoff, "cwd": cwd, "argv": argv, "env": clean_env(), "name": f"cont-{stem}"[:40],
-           "script": posix_script(argv, cwd), "bat": write_batch(argv, cwd, handoff) if WINDOWS and not dry_run else ""}
+           "script": posix_script(argv, cwd), "bat": ""}  # both get the route's ticket below
     forced = os.environ.get("CC_CONTINUE_ROUTE")
     routes = [r for r in ROUTES if not forced or r[0] in (forced, "headless")]
     if dry_run:
         return {"route": "dry-run", "detail": [n for n, _f in routes], "argv": argv, "script": ctx["script"]}
     verify = float(os.environ.get("CC_CONTINUE_VERIFY", "30"))
-    before = transcripts() if verify > 0 else set()
     errors = []
     for name, fn in routes:
+        # A one-shot ticket per terminal route: its script unlinks it before running claude, and the
+        # launcher unlinks it when it gives the route up. Exactly one unlink succeeds, so a tab that
+        # opens late never starts a second session. Headless runs claude itself, after every earlier
+        # ticket is settled: it needs none.
+        ticket = None if name == "headless" else f"{os.path.splitext(handoff)[0]}.ticket-{name}"
+        if ticket:
+            with open(ticket, "w", encoding="utf-8") as f:
+                f.write(name + "\n")
+            ctx["script"] = posix_script(argv, cwd, ticket)
+            if WINDOWS:
+                ctx["bat"] = write_batch(argv, cwd, handoff, ticket, name)
         try:
             detail = fn(ctx)
         except Exception as e:  # a broken route must not stop the next one
-            errors.append(f"{name}: {e!r}")
+            detail, err = None, f"{name}: {e!r}"
+        else:
+            err = None  # not applicable here (not in tmux, no display, ...): not an error
+        if not detail:
+            if ticket and not revoke(ticket):  # it said no, yet its terminal opened and took the ticket
+                return {"route": name, "detail": f"{name} (reported failure, but the session started)",
+                        "skipped_errors": errors}
+            errors += [err] if err else []
             continue
-        if detail and name != "headless" and verify > 0 and not wait_started(ctx, before, verify):
-            errors.append(f"{name}: reported {detail!r} but no session started within {verify:g}s")
+        if ticket and verify > 0 and not wait_taken(ticket, verify):
+            errors.append(f"{name}: reported {detail!r} but no session started within {verify:g}s; given up")
             continue
-        if detail:
-            return {"route": name, "detail": detail, "skipped_errors": errors}
+        return {"route": name, "detail": detail, "skipped_errors": errors}
     return {"route": "failed", "detail": "; ".join(errors)}
 
 
-# --------------------------------------------------------------------------
-# did the session really start?
-# --------------------------------------------------------------------------
-def transcripts() -> set[str]:
-    return set(glob.glob(os.path.join(CLAUDE_DIR, "projects", "*", "*.jsonl")))
-
-
-def _proc_argvs() -> list[list[str]]:
-    """argv of every readable process (Linux /proc); [] where there is none."""
+def revoke(ticket: str) -> bool:
+    """Void an untaken ticket: True if it was still there, False if the route's script took it first."""
     try:
-        pids = [p for p in os.listdir("/proc") if p.isdigit()]
+        os.unlink(ticket)
+    except FileNotFoundError:
+        return False
     except OSError:
-        return []
-    out = []
-    for pid in pids:
-        try:
-            with open(f"/proc/{pid}/cmdline", "rb") as f:
-                out.append(f.read().decode("utf-8", "replace").split("\0"))
-        except OSError:
-            continue
-    return out
+        pass  # cannot remove it: nothing better to do than move on
+    return True
 
 
-def started(ctx: dict, before: set[str]) -> bool:
-    """The new session runs: claude (or the tab's sh) holds the prompt/script as an argument,
-    or a transcript created since `before` holds the prompt."""
-    prompt = ctx["argv"][-1]
-    marks = {prompt, ctx["script"]}
-    if any(marks.intersection(a) for a in _proc_argvs()):
-        return True
-    needles = {prompt, json.dumps(prompt)[1:-1], json.dumps(prompt, ensure_ascii=False)[1:-1]}
-    for path in transcripts() - before:
-        try:
-            with open(path, encoding="utf-8", errors="replace") as f:
-                head = f.read(200_000)
-        except OSError:
-            continue
-        if any(n in head for n in needles):
-            return True
-    return False
-
-
-def wait_started(ctx: dict, before: set[str], secs: float) -> bool:
+def wait_taken(ticket: str, secs: float) -> bool:
+    """True once the route's script took the ticket; at the deadline the ticket is voided instead."""
     deadline = time.monotonic() + secs
-    while True:
-        if started(ctx, before):
-            return True
+    while os.path.exists(ticket):
         if time.monotonic() >= deadline:
-            return False
-        time.sleep(0.25)
+            return not revoke(ticket)  # it may be taken in the very last instant: then it counts
+        time.sleep(0.2)
+    return True
 
 
 def main(argv: list[str]) -> int:
