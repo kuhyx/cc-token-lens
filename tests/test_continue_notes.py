@@ -100,6 +100,58 @@ class NotesAtTheCap(unittest.TestCase):
         self.assertEqual(self.gate(agent_id="a1", tool_name="Bash").stdout, "")
         self.assertIn("auto-sess-1.notes.md", self.gate(tool_name="Bash").stdout)
 
+    def sub(self, ctx_tokens):
+        """The subagent a1's own transcript, beside the parent's: every record isSidechain, as Claude Code writes it."""
+        path = os.path.join(self.home, "sess-1", "subagents", "agent-a1.jsonl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        transcript(path, "the agent's task", ctx_tokens)
+        with open(path, encoding="utf-8") as f:
+            lines = [dict(json.loads(x), isSidechain=True, agentId="a1") for x in f]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(x) + "\n" for x in lines))
+        return path
+
+    def test_a_subagent_over_its_own_cap_is_denied_but_not_ended(self):
+        transcript(self.tr, "do the thing", 20_000)  # the parent is far under the cap
+        self.sub(160_000)
+        r = self.gate(agent_id="a1", tool_name="Bash", tool_input={"command": "git commit"})
+        out = json.loads(r.stdout)
+        self.assertNotIn("continue", out)  # continue:false would end the agent with no report
+        deny = out["hookSpecificOutput"]
+        self.assertEqual(deny["permissionDecision"], "deny")
+        self.assertIn("160k >= 150k cap", deny["permissionDecisionReason"])
+        self.assertIn("HANDOFF (context cap)", deny["permissionDecisionReason"])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "auto-sess-1.md")))  # the parent goes on
+
+    def test_a_subagent_under_its_cap_goes_on_while_the_parent_is_over(self):
+        self.sub(40_000)  # the parent's transcript is at 160k (setUp)
+        r = self.gate(agent_id="a1", tool_name="Bash", tool_input={"command": "echo from-a-subagent"})
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_a_subagent_named_transcript_path_wins(self):
+        path = self.sub(160_000)
+        moved = os.path.join(self.home, "elsewhere.jsonl")
+        os.rename(path, moved)
+        self.assertEqual(self.gate(agent_id="a1", tool_name="Bash").stdout, "")  # the derived path is gone
+        r = self.gate(agent_id="a1", tool_name="Bash", agent_transcript_path=moved)
+        self.assertIn('"deny"', r.stdout)
+
+    def test_a_subagent_gets_its_own_note_once(self):
+        transcript(self.tr, "do the thing", 20_000)
+        self.sub(130_000)
+        first = json.loads(self.gate(agent_id="a1", tool_name="Bash").stdout)
+        self.assertIn("130k of the 150k cap", first["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.gate(agent_id="a1", tool_name="Bash").stdout, "")
+
+    def test_subagents_can_be_left_uncapped(self):
+        self.sub(160_000)
+        self.env["CC_CONTINUE_SUBAGENTS"] = "0"
+        self.assertEqual(self.gate(agent_id="a1", tool_name="Bash").stdout, "")
+
+    def test_a_subagent_event_other_than_a_tool_call_passes(self):
+        self.sub(160_000)
+        self.assertEqual(self.gate("SubagentStart", agent_id="a1").stdout, "")
+
     def test_no_note_when_nothing_will_be_handed_off(self):
         transcript(self.tr, "do the thing", 130_000)
         del self.env["CC_CONTINUE_HANDOFF_DIR"]  # CC_CONTINUE=0 alone: the cap stops the session and writes no handoff

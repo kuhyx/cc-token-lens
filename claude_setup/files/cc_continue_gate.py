@@ -50,8 +50,9 @@ def context_tokens(usage: dict) -> int:
     return sum(int(usage.get(k) or 0) for k in INPUT_KEYS)
 
 
-def last_call(transcript: Path) -> tuple[int, str]:
-    """(context size, model) of the last main-thread assistant call; (0, '') if none."""
+def last_call(transcript: Path, sidechain: bool = False) -> tuple[int, str]:
+    """(context size, model) of the last main-thread assistant call; (0, '') if none.
+    `sidechain`: the transcript is a subagent's own, whose records all carry isSidechain."""
     with transcript.open("rb") as fh:
         fh.seek(max(0, transcript.stat().st_size - TAIL_BYTES))
         lines = fh.read().splitlines()
@@ -61,7 +62,7 @@ def last_call(transcript: Path) -> tuple[int, str]:
         except ValueError:
             continue
         msg = rec.get("message") if isinstance(rec, dict) else None
-        if rec.get("isSidechain") or not isinstance(msg, dict) or msg.get("role") != "assistant":
+        if (rec.get("isSidechain") and not sidechain) or not isinstance(msg, dict) or msg.get("role") != "assistant":
             continue
         usage = msg.get("usage")
         if isinstance(usage, dict) and msg.get("model") != "<synthetic>":
@@ -95,7 +96,7 @@ def launch_state(memo: Path) -> str:
 
 def stopped_call(event: dict) -> dict | None:
     """The tool call a PreToolUse event asks about: the one the cap stops. The transcript often does not hold it yet.
-    (A subagent's call never gets here: main() lets those pass.)"""
+    (A subagent's call never gets here: main() sends those to subagent_gate.)"""
     if event.get("hook_event_name") != "PreToolUse" or not event.get("tool_name"):
         return None
     return {"name": event["tool_name"], "input": event.get("tool_input") or {}}
@@ -123,7 +124,7 @@ def warn(event: dict, transcript: Path, ctx: int, cap: int) -> None:
     """Print the note where the model reads it; the prompt or tool call goes on."""
     line = int(os.environ.get("CC_CONTINUE_WARN", str(cap * 8 // 10)))  # 0 = never
     no_handoff = os.environ.get("CC_CONTINUE", "1") == "0" and not os.environ.get("CC_CONTINUE_HANDOFF_DIR")
-    if not line or ctx < line or no_handoff or event.get("agent_id"):  # a subagent would take the one note
+    if not line or ctx < line or no_handoff:
         return
     note = warn_note(transcript, ctx, cap)
     if note and event.get("hook_event_name") == "UserPromptSubmit":
@@ -170,11 +171,60 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
     return f"continuing automatically in a new session; handoff: {path}"
 
 
+SUBAGENT_HANDOFF = (
+    "this agent is out of context. Every further tool call of yours is refused. Do not try more tools: end now "
+    "with your final reply, starting with the line 'HANDOFF (context cap)', written for a fresh agent that "
+    "continues the work and has none of your context: the goal (in full, with the user's constraints), the "
+    "working directory / worktree path and branch, what is done (commits, files written), what is verified and "
+    "how, what is in progress and its exact state (e.g. staged but not committed), what is left in order, the "
+    "next step, and every fact, number or decision it would otherwise have to rediscover. End the reply with the "
+    "line 'Parent: start a fresh agent in the same directory with this handoff in full; it continues the work.'")
+
+
+def subagent_transcript(event: dict) -> Path:
+    """A subagent's own transcript: <session>/subagents/agent-<id>.jsonl beside the parent's <session>.jsonl."""
+    given = event.get("agent_transcript_path")
+    if given:
+        return Path(given)
+    return Path(event["transcript_path"]).with_suffix("") / "subagents" / f"agent-{event['agent_id']}.jsonl"
+
+
+def subagent_gate(event: dict, cap: int) -> int:
+    """The same cap on a subagent's own context (2026-12-06; before, subagents were exempt because the gate
+    measured the PARENT's context and killed two healthy agents mid-commit with continue:false). At the cap the
+    call is only denied, never continue:false (that ends the agent with no report): with every tool refused the
+    agent's last move is its final reply, the handoff its parent continues from with a fresh agent."""
+    if os.environ.get("CC_CONTINUE_SUBAGENTS", "1") == "0" or event.get("hook_event_name") != "PreToolUse":
+        return 0
+    transcript = subagent_transcript(event)
+    if not transcript.is_file():
+        return 0
+    ctx, _ = last_call(transcript, sidechain=True)
+    if ctx < cap:
+        line = int(os.environ.get("CC_CONTINUE_WARN", str(cap * 8 // 10)))  # 0 = never
+        if line and ctx >= line:
+            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            try:
+                (STATE_DIR / f"warned-{transcript.parent.parent.name}-{transcript.stem}").mkdir()  # once per agent
+            except FileExistsError:
+                return 0
+            note = (f"Context is at {ctx // 1000}k of the {cap // 1000}k cap. At the cap every tool call of this "
+                    "agent is refused and you must end with a handoff reply for a fresh agent. If the rest fits, "
+                    "finish it now; otherwise reach a clean point soon (commit or save work in progress) so the "
+                    "handoff is easy to continue from.")
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
+        return 0
+    reason = f"context {ctx // 1000}k >= {cap // 1000}k cap: {SUBAGENT_HANDOFF}"
+    deny = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
+    print(json.dumps({"hookSpecificOutput": deny}))
+    return 0
+
+
 def main() -> int:
     cap = int(os.environ.get("CC_CONTINUE_CAP", "150000"))
     event = json.load(sys.stdin)
-    if event.get("agent_id"):  # a subagent has its own context: the main thread's cap must not stop it mid-step
-        return 0               # (2026-12-05: two agents were killed mid-commit when their parent hit the cap)
+    if event.get("agent_id"):  # a subagent: its own context is measured, never the parent's
+        return subagent_gate(event, cap)
     transcript = Path(event["transcript_path"])
     ctx, model = last_call(transcript)
     if ctx < cap:
