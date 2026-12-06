@@ -1,0 +1,47 @@
+# Words this README needs to talk about tokens, the proxy, and the hooks.
+lang: en
+terms:
+  token:
+    forms: [token, tokens]
+    means: A token holds a small piece of text that a model reads.
+  proxy:
+    forms: [proxy, proxies]
+    means: The proxy trims each request from Claude Code to the API.
+  defer:
+    forms: [defer, defers, deferred]
+    means: The proxy sends the name of a deferred tool but not its text.
+  context:
+    means: The context holds all the text that the model reads in one turn.
+  wrapper:
+    means: The wrapper starts each Claude Code session with a fixed set of flags.
+  terminal:
+    forms: [terminal, terminals]
+    means: A terminal shows a shell in a window or a tab.
+  certificate:
+    means: The certificate proves to Claude Code that it talks to the right server.
+  interactive:
+    means: You type each prompt by hand in an interactive session.
+  pipeline:
+    means: The pipeline runs Claude Code with no one at the keys.
+  function:
+    means: A shell function runs a set of lines when you type its name.
+  heredoc:
+    means: A heredoc feeds lines of text to a shell command.
+  output:
+    means: The output holds the text that a tool or a command prints.
+  setup:
+    means: The setup holds the lean parts that this tool can install.
+  system:
+    means: The system prompt holds the rules that Claude Code sends first in each request.
+  byte:
+    forms: [byte, bytes]
+    means: A byte holds eight bits of data.
+names:
+  macOS: Mac PCs run macOS.
+  Windows: Most PCs in shops run Windows.
+  Ubuntu: Ubuntu builds a Linux for each PC.
+  Anthropic: Anthropic makes Claude.
+  PowerShell: PowerShell gives Windows a shell.
+  Chromium: Chromium gives Chrome its code base.
+  MIT: The MIT terms let you use and share this code.
+  KB: One KB holds 1024 bytes.
