@@ -3,7 +3,11 @@
 
 Part of cc-token-lens's `continue` setup component (standard library only).
 
-    cc_continue_launch.py <handoff.md> <cwd> [--model M] [--dry-run]
+    cc_continue_launch.py <handoff.md> <cwd> [--model M] [--transcript T] [--dry-run]
+
+With --transcript (the capped session's), the old session's background agents
+end first and the handoff gets a section on each (cc_continue_settle.py): the
+new session never starts beside agents of the old one still at work.
 
 Runs `claude [--model M] [--name cont-<stem>] "Implement <handoff.md>"`, adding
 the `claude` wrapper's lean flags when ~/.claude/min-system-prompt.txt exists.
@@ -223,15 +227,30 @@ def wait_taken(ticket: str, secs: float) -> bool:
     return True
 
 
+def settle_agents(transcript: str, handoff: str) -> None:
+    """The old session's agents end and the handoff says how, before any route runs. Never blocks the launch."""
+    from pathlib import Path
+    def log(r):
+        print(json.dumps(r), flush=True)  # into launch.json: the gate reads its last line, the route, later
+    try:
+        from cc_continue_settle import settle
+        log({"settled": settle(Path(transcript), Path(handoff), log=log)})
+    except Exception as e:
+        log({"settle_failed": f"{e.__class__.__name__}: {e}"})
+
+
 def main(argv: list[str]) -> int:
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("handoff")
     ap.add_argument("cwd")
     ap.add_argument("--model")
+    ap.add_argument("--transcript")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     handoff = os.path.abspath(a.handoff)
+    if a.transcript and not a.dry_run:
+        settle_agents(a.transcript, handoff)
     try:
         r = launch(handoff, os.path.abspath(a.cwd), a.model, a.dry_run)
     except Exception as e:  # e.g. claude not found: still report, so the gate can retry

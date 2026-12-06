@@ -10,7 +10,9 @@ default 150000 tokens):
   2. it starts cc_continue_launch.py detached, which opens a fresh
      `claude "Implement <handoff>"` in a new tab/window of whatever terminal
      you are in (tmux, screen, zellij, WezTerm, kitty, iTerm2, Terminal.app,
-     Windows Terminal, a console window, any Linux emulator), headless last;
+     Windows Terminal, a console window, any Linux emulator), headless last.
+     The session's own background agents are refused from then on and end
+     with a handoff reply; the launcher waits for them (cc_continue_settle.py);
   3. it stops the current turn: UserPromptSubmit -> exit 2 (prompt blocked,
      reason shown to you only); PreToolUse -> {"continue": false} plus a deny,
      so the pending tool never runs. The handoff records that call for redo.
@@ -91,6 +93,8 @@ def launch_state(memo: Path) -> str:
         r = json.loads((memo / "launch.json").read_text(encoding="utf-8").strip().splitlines()[-1])
     except (OSError, ValueError, IndexError):
         return ""
+    if r.get("waiting"):  # cc_continue_settle.py: the old session's agents end first
+        return f"waiting for {len(r['waiting'])} background agents of this session to hand off"
     return r.get("route", "") if r.get("route") != "failed" else "failed: " + str(r.get("detail", ""))[:200]
 
 
@@ -133,12 +137,22 @@ def warn(event: dict, transcript: Path, ctx: int, cap: int) -> None:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
 
 
+def cap_agents(transcript: Path) -> None:
+    """From now on this session's own agents are refused and end with a handoff reply (cc_continue_agents.py)."""
+    try:
+        import cc_continue_agents
+        cc_continue_agents.mark_capped(transcript)
+    except Exception:  # the handoff matters more
+        pass
+
+
 def auto_continue(event: dict, transcript: Path, model: str) -> str:
     """Write the handoff and start the continuation; returns the user-facing note."""
     headless = os.environ.get("CC_CONTINUE_HANDOFF_DIR")
     if headless:  # a headless runner (the release pipeline) continues the work itself: no terminal tab
         import cc_continue_handoff as handoff
         cwd = Path(event.get("cwd") or Path.home())
+        cap_agents(transcript)
         path = handoff.write(transcript, cwd, event.get("prompt") or "", Path(headless), stopped_call(event))
         return f"handoff: {path}"
     if os.environ.get("CC_CONTINUE", "1") == "0":
@@ -163,8 +177,9 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
     if handoff.chain_depth(transcript) >= max_depth:
         return f"auto-continue chain hit {max_depth} handoffs; /clear to continue by hand"
     cwd = Path(event.get("cwd") or Path.home())
+    cap_agents(transcript)
     path = handoff.write(transcript, cwd, event.get("prompt") or "", None, stopped_call(event))
-    cmd = [sys.executable, str(HERE / "cc_continue_launch.py"), str(path), str(cwd)]
+    cmd = [sys.executable, str(HERE / "cc_continue_launch.py"), str(path), str(cwd), "--transcript", str(transcript)]
     if model:
         cmd += ["--model", model]
     _detached(cmd, memo / "launch.json")
@@ -194,7 +209,15 @@ def subagent_gate(event: dict, cap: int) -> int:
     measured the PARENT's context and killed two healthy agents mid-commit with continue:false). At the cap the
     call is only denied, never continue:false (that ends the agent with no report): with every tool refused the
     agent's last move is its final reply, the handoff its parent continues from with a fresh agent."""
-    if os.environ.get("CC_CONTINUE_SUBAGENTS", "1") == "0" or event.get("hook_event_name") != "PreToolUse":
+    if event.get("hook_event_name") != "PreToolUse":
+        return 0
+    if (STATE_DIR / f"capped-{Path(event['transcript_path']).stem}").exists():  # its session moved on: end it
+        from cc_continue_agents import MOVED
+        deny = {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "parent session moved: " + MOVED}
+        print(json.dumps({"hookSpecificOutput": deny}))
+        return 0
+    if os.environ.get("CC_CONTINUE_SUBAGENTS", "1") == "0":
         return 0
     transcript = subagent_transcript(event)
     if not transcript.is_file():
@@ -229,6 +252,8 @@ def main() -> int:
     ctx, model = last_call(transcript)
     if ctx < cap:
         warn(event, transcript, ctx, cap)
+        if (STATE_DIR / f"capped-{transcript.stem}").exists():  # under the cap again (/compact): its agents may work
+            (STATE_DIR / f"capped-{transcript.stem}").unlink()
         return 0
     # cc_continue_handoff.py keys on "context <n>k >= <n>k cap" to tell a
     # cap-denied tool call (it never ran) from a real tool error: keep that prefix.

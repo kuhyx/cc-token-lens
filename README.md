@@ -58,7 +58,8 @@ written, what is left) in `~/.claude/handoff/auto-<session>.notes.md`. At the ca
    beside it holds every prompt of the chain in full, and a clipped or dropped prompt names
    its line range there;
 2. opens `claude "Implement <handoff>"` in a new tab or window, in the same folder and on
-   the same model;
+   the same model, once the old session's background agents end (their calls are refused; after
+   `CC_CONTINUE_SUBAGENT_WAIT`=900 s the old claude is killed). The handoff lists each;
 3. ends the old turn. A prompt you type into the old session afterwards is told where
    the work continues.
 
