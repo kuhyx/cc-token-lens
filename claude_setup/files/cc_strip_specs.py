@@ -2,6 +2,8 @@
 
 import re
 
+from cc_strip_specs_files import DROP, FILE_SPECS, KEEP  # noqa: F401 (Read/Edit specs; DROP/KEEP re-exported)
+
 
 # --------------------------------------------------------------------------
 # Shorter tool definitions, piece by piece (written against Claude Code 2.1.332).
@@ -18,10 +20,6 @@ import re
 # A fn returning KEEP sends the original on purpose. ctx = {"names": set of tool names
 # in this request, "vars": values captured from earlier pieces}.
 # --------------------------------------------------------------------------
-DROP = object()  # remove the parameter's description (the parameter itself stays)
-
-
-KEEP = object()  # known text, deliberately sent as it is (not reported)
 
 
 _BASH_BG = ("- `run_in_background`: runs detached; you're notified when it exits (don't poll its "
@@ -68,16 +66,18 @@ TOOL_SPECS = {
             "re-invokes you when it exits. No `&` needed. You will be notified when it exits — do not "
             "poll its output file while waiting. Foreground `sleep` is blocked; use Monitor with an "
             "until-loop to wait on a condition.": _BASH_BG,
-            # `claude -p` wording (same short text, so both modes send the same request)
-            "- `run_in_background` runs the command detached: it keeps running across turns and "
-            "re-invokes you when it exits. With it, `timeout` is how long the command may run in the "
-            "background (default 600000, max 7200000); at that limit it is stopped and you are "
-            "re-invoked. No `&` needed. Foreground `sleep` is blocked; use Monitor with an until-loop "
-            "to wait on a condition.": _BASH_BG,
         },
         "line_res": [
             (re.compile(r"- `timeout` is in milliseconds: default (\d+), max (\d+) for a foreground command\."),
              _bash_timeout_line),
+            # `claude -p` wording, any background default/max (same short text, so both modes
+            # send the same request)
+            (re.compile(r"- `run_in_background` runs the command detached: it keeps running across turns "
+                        r"and re-invokes you when it exits\. With it, `timeout` is how long the command "
+                        r"may run in the background \(default \d+, max \d+\); at that limit it is stopped "
+                        r"and you are re-invoked\. No `&` needed\. Foreground `sleep` is blocked; use "
+                        r"Monitor with an until-loop to wait on a condition\."),
+             lambda m, ctx: _BASH_BG),
         ],
         "params": {
             "command": {"The command to execute": "Command to run"},
@@ -96,12 +96,23 @@ TOOL_SPECS = {
                     "Shown to the user, who often doesn't see the command: what it does in plain "
                     "active-voice words, ~5-10 words (more for pipelines or obscure flags). Don't echo the "
                     "command, flags or paths; avoid words like \"complex\" or \"risk\".",
-            },
-            "run_in_background": {  # covered by the tool description
-                "Set to true to run this command in the background.": DROP,
-                "Set to true to run this command in the background. With it, `timeout` limits how long "
-                "the command may run in the background before it is stopped (default 600000 ms, max "
-                "7200000 ms).": DROP,
+                "Required for every command that changes anything, even when your earlier commands had "
+                "none: one that writes, moves, renames, edits in place or deletes files, changes git "
+                "state, installs something, sends data, or runs a script or build. Say in 5-10 plain "
+                "words, active voice, what it does:\n- rm -rf dist → \"Delete the build output\"\n- "
+                "docker compose up -d → \"Start the app's services\"\n- psql -f seed.sql → \"Load the "
+                "test data\"\n- npm install lodash → \"Install lodash\"\n\nDo not echo the command's "
+                "text, its flags, or file paths: the user reads this description, often without seeing "
+                "the command. Never use words like \"complex\" or \"risk\".\n\nLeave it out only for a "
+                "command that does nothing but read or report, such as ls, grep, cat, git status, git "
+                "diff or a test run.":
+                    "Required for every command that changes anything (writes, moves, renames, edits or "
+                    "deletes files, changes git state, installs, sends data, runs a script or build), "
+                    "even if earlier ones didn't. 5-10 plain active-voice words saying what it does, "
+                    "e.g. rm -rf dist → \"Delete the build output\". Shown to the user, who often doesn't "
+                    "see the command: don't echo the command, flags or paths; never use words like "
+                    "\"complex\" or \"risk\". Omit only for pure read/report commands (ls, grep, cat, git "
+                    "status/diff, a test run).",
             },
             # only in some requests (sandbox network allowlist + auto mode); keep the prompt-injection rule
             "allowed_domains": {
@@ -130,89 +141,13 @@ TOOL_SPECS = {
         "param_res": {
             "timeout": [(re.compile(r"Optional timeout in milliseconds \(max (\d+) for a foreground command\)"),
                          _bash_timeout_param)],
+            # covered by the tool description; any background default/max
+            "run_in_background": [(re.compile(r"Set to true to run this command in the background\."
+                                              r"( With it, `timeout` limits how long the command may run "
+                                              r"in the background before it is stopped \(default \d+ ms, "
+                                              r"max \d+ ms\)\.)?"),
+                                   lambda m, ctx: DROP)],
         },
     },
-    "Read": {
-        "lines": {
-            "Reads a file from the local filesystem.": "Reads a local file.",
-            # the file_path parameter says it
-            "- `file_path` must be an absolute path.": "",
-            "- When you already know which part of the file you need, only read that part. This can "
-            "be important for larger files.":
-                "- If you know which part you need, read only that part (offset/limit).",
-            # line numbers start at 1 also tells the model how `offset` counts (checked: 1 = first line)
-            "- Results are returned using cat -n format, with line numbers starting at 1":
-                "- Output is cat -n format (line numbers start at 1).",
-            # PDF range examples and the 20-page max are in the `pages` parameter
-            "- Reads images (PNG, JPG, …) and presents them visually. Reads PDFs via the `pages` "
-            "parameter (e.g. \"1-5\", max 20 pages/request; required for PDFs over 10 pages). Reads "
-            "Jupyter notebooks (.ipynb) as cells with outputs.":
-                "- Images (PNG, JPG, …) are shown visually; Jupyter notebooks (.ipynb) return cells "
-                "with outputs; PDFs over 10 pages require `pages`.",
-            # a missing file giving an error is obvious; what helps is: no directories, empty is not a failure
-            "- Reading a directory, a missing file, or an empty file returns an error or system "
-            "reminder rather than content.":
-                "- Directories can't be read (use ls); an empty file returns a notice instead of content.",
-            # name only the edit tools this request has (Write is often denied/deferred)
-            "- Do NOT re-read a file you just edited to verify — Edit/Write would have errored if the "
-            "change failed, and the harness tracks file state for you.":
-                lambda ctx: "- Don't re-read a file to verify an edit: "
-                + ("Edit/Write error" if "Write" in ctx["names"] else "Edit errors")
-                + " if it fails, and the file stays tracked for further edits.",
-        },
-        "line_res": [
-            (re.compile(r"- Reads up to (\d+) lines by default\."),
-             lambda m, ctx: f"- Returns the first {m.group(1)} lines by default."),
-        ],
-        "params": {
-            "file_path": {"The absolute path to the file to read": "Absolute path to the file."},
-            # "Only provide if the file is too large" contradicted the read-only-what-you-need line
-            "offset": {
-                "The line number to start reading from. Only provide if the file is too large to read at once":
-                    "Line number to start from (1 = first line).",
-            },
-            "limit": {
-                "The number of lines to read. Only provide if the file is too large to read at once.":
-                    "Max lines to read.",
-            },
-            "pages": {
-                "Page range for PDF files (e.g., \"1-5\", \"3\", \"10-20\"). Only applicable to PDF files. "
-                "Maximum 20 pages per request.":
-                    "PDF page range, e.g. \"1-5\" or \"3\". Max 20 pages per call.",
-            },
-            "allow_large": {
-                "Set to true to read a text file, or a line range of one, that is over the usual size "
-                "limits, up to what still fits in your context. Only use this when you genuinely need all "
-                "of it or the user asked for the whole file; otherwise read it in parts with offset and "
-                "limit, or search it.":
-                    "Bypass the size limit for a text file or line range (still capped by remaining "
-                    "context). Use only if you need all of it or the user asked; otherwise page with "
-                    "offset/limit or search.",
-            },
-        },
-    },
-    "Edit": {
-        "lines": {
-            "Performs exact string replacement in a file.": KEEP,  # already minimal
-            "- You must Read the file in this conversation before editing, or the call will fail.":
-                "- Read the file in this conversation first, or the edit fails.",
-            # replace_all is folded in here, so its own line and parameter description go
-            "- `old_string` must match the file exactly, including indentation, and be unique — the "
-            "edit fails otherwise. Strip the Read line prefix (line number + tab) before matching.":
-                "- The edit fails unless `old_string` matches exactly (including indentation) and is "
-                "unique (`replace_all` replaces every occurrence instead). Strip the Read line prefix "
-                "(line number + tab).",
-            "- `replace_all: true` replaces every occurrence instead.": "",
-        },
-        "params": {
-            "file_path": {"The absolute path to the file to modify": "Absolute path to the file."},
-            "old_string": {"The text to replace": DROP},  # the name says it
-            "new_string": {
-                "The text to replace it with (must be different from old_string)":
-                    "Must differ from old_string.",
-            },
-            # covered by the description line; "default": false stays in the schema
-            "replace_all": {"Replace all occurrences of old_string (default false)": DROP},
-        },
-    },
+    **FILE_SPECS,
 }

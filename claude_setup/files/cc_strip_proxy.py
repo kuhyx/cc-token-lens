@@ -105,7 +105,7 @@ def _watchdog():
 
 SELF = os.path.abspath(__file__)
 # The proxy is this file plus these modules beside it; a change to any of them reloads it.
-MODULES = ("cc_strip_conf", "cc_strip_context", "cc_strip_defer", "cc_strip_rules", "cc_strip_specs", "cc_strip_server")
+MODULES = ("cc_strip_conf", "cc_strip_context", "cc_strip_defer", "cc_strip_rules", "cc_strip_specs", "cc_strip_specs_files", "cc_strip_server")
 
 
 def _parts():
