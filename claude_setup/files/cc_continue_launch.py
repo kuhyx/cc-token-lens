@@ -7,7 +7,8 @@ Part of cc-token-lens's `continue` setup component (standard library only).
 
 With --transcript (the capped session's), the old session's background agents
 end first and the handoff gets a section on each (cc_continue_settle.py): the
-new session never starts beside agents of the old one still at work.
+new session never starts beside agents of the old one still at work. A desktop
+notification says when it waits for them, and where the new session opened.
 
 Runs `claude [--model M] [--name cont-<stem>] "Implement <handoff.md>"`, adding
 the `claude` wrapper's lean flags when ~/.claude/min-system-prompt.txt exists.
@@ -232,6 +233,12 @@ def settle_agents(transcript: str, handoff: str) -> None:
     from pathlib import Path
     def log(r):
         print(json.dumps(r), flush=True)  # into launch.json: the gate reads its last line, the route, later
+        if r.get("waiting"):  # it can take minutes: say so, or it looks like nothing happens (2026-12-07)
+            n, wait = len(r["waiting"]), float(os.environ.get("CC_CONTINUE_SUBAGENT_WAIT", "900"))
+            _notify("Claude: the new session waits for background agents",
+                    f"It opens once the old session's {n} background agent{'s' if n > 1 else ''} hand off "
+                    f"(at most {max(1, int(wait) // 60)} min). Don't start the same work by hand.\n{handoff}",
+                    clean_env())
     try:
         from cc_continue_settle import settle
         log({"settled": settle(Path(transcript), Path(handoff), log=log)})
@@ -257,6 +264,8 @@ def main(argv: list[str]) -> int:
         r = {"route": "failed", "detail": f"{e.__class__.__name__}: {e}"}
     if r["route"] == "failed" and not a.dry_run:
         _notify("Auto-continue failed", f"{r['detail']}\nRun: claude \"Implement {handoff}\"", clean_env())
+    elif r["route"] not in ("headless", "dry-run"):  # headless sends its own
+        _notify("Claude continues in a new session", f"Opened: {r['detail']}\n{handoff}", clean_env())
     print(json.dumps(r), flush=True)
     return 0 if r["route"] != "failed" else 1
 

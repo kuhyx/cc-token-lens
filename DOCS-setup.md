@@ -151,7 +151,11 @@ At the cap, the hook takes three steps.
    Then it starts the command `claude "Implement <handoff>"` in a new tab or window.
    It keeps the same folder and the same model.
    The hand-off file tells how each agent came to an end.
+   While it waits, a pop-up tells you so.
+   A second pop-up tells you where the new session opened.
 3. It ends the old turn.
+   Its note tells you when the new session opens: in a few seconds, or once the agents end.
+   So you do not start the same work by hand.
    You may type a prompt into the old session after that.
    Then the hook tells you where the work goes on.
 
@@ -163,6 +167,9 @@ The hook picks the first route in this list that fits and starts.
 - In `iTerm2` or `Windows Terminal`, it starts a new tab.
 - In each other macOS terminal, it starts a `Terminal.app` window.
 - In `cmd` or PowerShell, it starts a new shell window.
+- In Terminator, it starts a tab next to the old session, or a new window.
+  With `i3`, a tab only opens when the old window sits on the workspace you see.
+  Else a new window opens on that workspace and takes the focus.
 - On a Linux or `BSD` desktop, it starts a window of your terminal.
   It finds that terminal through the shell's `env`.
   Else it tries `$TERMINAL`, then `x-terminal-emulator`.

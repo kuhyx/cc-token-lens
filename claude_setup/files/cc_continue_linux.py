@@ -1,10 +1,12 @@
 """Linux desktop extras for cc_continue_launch.py (standard library only).
 
-terminator_launch: inside Terminator, open the continuation beside you.
+terminator_launch: inside Terminator, open the continuation where you are.
   `terminator --new-tab` always opens in Terminator's FIRST window, and the D-Bus
   new_tab(uuid) call (the only one that targets a window) drops the command. So:
-  a tab when your window IS the first one; otherwise a new window, which is then
-  moved to your i3 workspace (if i3 runs) so it doesn't open somewhere unseen.
+  a tab when your window IS the first one and (with i3) sits on the workspace you
+  are on now; otherwise a new window, moved to the i3 workspace you are on when it
+  opens and focused, so it never opens somewhere unseen (2026-12-07: it opened
+  minutes late on another workspace and kuhy redid the work by hand).
   Uses busctl and terminator; i3-msg optional.
 systemd_scope: on systemd, `systemd-run --user --scope` puts the headless session
   in its own unit, so closing the old terminal (its cgroup) doesn't end it.
@@ -89,8 +91,24 @@ def workspace_of_title(tree: dict | None, title: str) -> str | None:
     return hits.pop() if len(hits) == 1 else None
 
 
+def focused_workspace() -> str | None:
+    """The i3 workspace you are on now, or None without i3."""
+    out = _run(["i3-msg", "-t", "get_workspaces"]) if shutil.which("i3-msg") else None
+    try:
+        return next((w.get("name") for w in json.loads(out) if w.get("focused")), None) if out else None
+    except (ValueError, AttributeError):
+        return None
+
+
+def place(route: str, caller_ws: str | None, user_ws: str | None) -> tuple[str, str | None]:
+    """(route, workspace to show it on): a tab only beside you; a window goes where you are, else by the caller."""
+    if route == "tab" and caller_ws and user_ws and caller_ws != user_ws:
+        route = "window"  # the caller's window is on another workspace: a tab there would go unseen
+    return route, (user_ws or caller_ws) if route == "window" else caller_ws
+
+
 def gather_plan() -> tuple[str, str | None]:
-    """(route, the caller's i3 workspace or None) from live Terminator/i3 state."""
+    """(route, i3 workspace it shows on, or None) from live Terminator/i3 state."""
     caller = os.environ.get("TERMINATOR_UUID", "")
     raw = dbus_call("get_terminals")
     terminals = [t for t in raw if isinstance(t, str)] if isinstance(raw, list) else []
@@ -99,16 +117,15 @@ def gather_plan() -> tuple[str, str | None]:
         win = dbus_call("get_window", u)
         if isinstance(win, str):
             window_of[u] = win
-    route = choose_route(caller, terminals, window_of)
-    workspace = None
-    if route == "window" and caller in window_of:
+    caller_ws = None
+    if caller in window_of:
         title = dbus_call("get_window_title", caller)
-        workspace = workspace_of_title(i3_tree(), title if isinstance(title, str) else "")
-    return route, workspace
+        caller_ws = workspace_of_title(i3_tree(), title if isinstance(title, str) else "")
+    return place(choose_route(caller, terminals, window_of), caller_ws, focused_workspace())
 
 
 def move_new_window(before: set, workspace: str, wait: float = 6.0) -> bool:
-    """Move the Terminator window that appeared since `before` to `workspace`."""
+    """Move the Terminator window that appeared since `before` to `workspace`, and focus it."""
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         tree = i3_tree()
@@ -116,6 +133,7 @@ def move_new_window(before: set, workspace: str, wait: float = 6.0) -> bool:
         if new:
             if terminator_windows(tree)[new[0]][0] != workspace:
                 _run(["i3-msg", f"[id={new[0]}] move to workspace {workspace}"])
+            _run(["i3-msg", f"[id={new[0]}] focus"])
             return True
         time.sleep(0.2)
     return False

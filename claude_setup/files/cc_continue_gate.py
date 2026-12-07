@@ -12,7 +12,8 @@ default 150000 tokens):
      you are in (tmux, screen, zellij, WezTerm, kitty, iTerm2, Terminal.app,
      Windows Terminal, a console window, any Linux emulator), headless last.
      The session's own background agents are refused from then on and end
-     with a handoff reply; the launcher waits for them (cc_continue_settle.py);
+     with a handoff reply; the launcher waits for them (cc_continue_settle.py),
+     and the stop note says so, and where the session will open;
   3. it stops the current turn: UserPromptSubmit -> exit 2 (prompt blocked,
      reason shown to you only); PreToolUse -> {"continue": false} plus a deny,
      so the pending tool never runs. The handoff records that call for redo.
@@ -87,17 +88,6 @@ def _detached(cmd: list[str], log: Path):
         return subprocess.Popen(cmd, stdout=out, start_new_session=True, **kw)
 
 
-def launch_state(memo: Path) -> str:
-    """'' while starting, else the launcher's route; 'failed: ...' if it gave up."""
-    try:
-        r = json.loads((memo / "launch.json").read_text(encoding="utf-8").strip().splitlines()[-1])
-    except (OSError, ValueError, IndexError):
-        return ""
-    if r.get("waiting"):  # cc_continue_settle.py: the old session's agents end first
-        return f"waiting for {len(r['waiting'])} background agents of this session to hand off"
-    return r.get("route", "") if r.get("route") != "failed" else "failed: " + str(r.get("detail", ""))[:200]
-
-
 def stopped_call(event: dict) -> dict | None:
     """The tool call a PreToolUse event asks about: the one the cap stops. The transcript often does not hold it yet.
     (A subagent's call never gets here: main() sends those to subagent_gate.)"""
@@ -158,13 +148,14 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
     if os.environ.get("CC_CONTINUE", "1") == "0":
         return "/clear to continue"
     import cc_continue_handoff as handoff
+    import cc_continue_status as status
     target = handoff.handoff_file(transcript)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     memo = STATE_DIR / f"continued-{target.stem}"
     try:
         memo.mkdir()  # atomic: one launch per session, even with parallel tool calls
     except FileExistsError:
-        state = launch_state(memo)
+        state = status.launch_state(memo)
         if not state.startswith("failed"):
             call = stopped_call(event)
             if handoff.on_notes(call, handoff.notes_file(transcript)):  # a parallel call wrote the handoff already:
@@ -183,7 +174,7 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
     if model:
         cmd += ["--model", model]
     _detached(cmd, memo / "launch.json")
-    return f"continuing automatically in a new session; handoff: {path}"
+    return f"continuing automatically in a new session {status.when_where(transcript)}; handoff: {path}"
 
 
 SUBAGENT_HANDOFF = (
