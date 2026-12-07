@@ -194,4 +194,4 @@ A tab that starts late finds no stamp and starts nothing.
 So the hook never starts two new sessions.
 `CC_CONTINUE_CAP=200000` moves the cap.
 `CC_CONTINUE=0` keeps the cap but never starts a new session.
-The hook stops a chain of hand-offs at 10 (`CC_CONTINUE_MAX_DEPTH`).
+The hook stops a chain of hand-offs at 100 (`CC_CONTINUE_MAX_DEPTH`).

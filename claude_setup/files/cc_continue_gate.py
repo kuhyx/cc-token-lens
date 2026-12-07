@@ -19,7 +19,7 @@ default 150000 tokens):
      so the pending tool never runs. The handoff records that call for redo.
 Once per session (a memo dir); a prompt typed into the capped session later is
 told where the work continues. A launch that failed is retried on the next
-prompt. A chain stops after $CC_CONTINUE_MAX_DEPTH (default 10) handoffs in a
+prompt. A chain stops after $CC_CONTINUE_MAX_DEPTH (default 100) handoffs in a
 row. CC_CONTINUE=0 keeps the cap but never launches. A headless runner that
 continues the work itself sets $CC_CONTINUE_HANDOFF_DIR (with CC_CONTINUE=0, so
 an older gate never launches either): the handoff goes there, its path in the
@@ -151,6 +151,10 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
     import cc_continue_handoff as handoff
     import cc_continue_status as status
     target = handoff.handoff_file(transcript)
+    # before the memo: a refused chain must not leave a memo that blocks the retry
+    max_depth = int(os.environ.get("CC_CONTINUE_MAX_DEPTH", "100"))
+    if handoff.chain_depth(transcript) >= max_depth:
+        return f"auto-continue chain hit {max_depth} handoffs; /clear to continue by hand"
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     memo = STATE_DIR / f"continued-{target.stem}"
     try:
@@ -165,9 +169,6 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
         # the last launch failed: release and retry once more below
         for p in memo.iterdir():
             p.unlink()
-    max_depth = int(os.environ.get("CC_CONTINUE_MAX_DEPTH", "10"))
-    if handoff.chain_depth(transcript) >= max_depth:
-        return f"auto-continue chain hit {max_depth} handoffs; /clear to continue by hand"
     cwd = Path(event.get("cwd") or Path.home())
     cap_agents(transcript)
     path = handoff.write(transcript, cwd, event.get("prompt") or "", None, stopped_call(event))
