@@ -111,7 +111,8 @@ def warn_note(transcript: Path, ctx: int, cap: int) -> str:
             "the rest of the work fits in the context left, finish it now. Otherwise write now to "
             f"{notes} (at most {handoff.MAX_NOTES} bytes) what a successor needs: the facts and numbers you "
             "established, what you decided and why, the files you wrote, and what is left, in order. When one of those "
-            "changes, update it with a small Edit sent in the same message as your next tool call.")
+            "changes, update it with a small Edit sent in the same message as your next tool call. Saving notes is not a "
+            "handoff: keep working until the cap stops you; if you end your turn first, nothing continues.")
 
 
 def warn(event: dict, transcript: Path, ctx: int, cap: int) -> None:
