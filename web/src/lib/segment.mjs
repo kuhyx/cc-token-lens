@@ -155,7 +155,8 @@ export function segmentRequest(body, { stripSystem = false } = {}) {
     const { cache_control, ...clean } = t;
     if (t.defer_loading) {
       push({ cat: "tools", label: t.name, text: JSON.stringify(clean, null, 1), zero: true,
-        note: "deferred: the definition costs 0 until ToolSearch fetches it (while any tool is deferred, " +
+        note: "deferred: the full definition is sent in the request, but the API keeps it out of the " +
+          "model's context, so it costs 0 until ToolSearch fetches it (while any tool is deferred, " +
           "the API adds a flat overhead, shown as \"Deferred-loading overhead\")" }, "tools");
     } else push({ cat: "tools", label: t.name, text: JSON.stringify(clean, null, 1),
       ...(MERGE_CANDIDATES.has(t.name) && { fixed: "separateTool" }) }, "tools");

@@ -7,6 +7,10 @@ from collections import defaultdict
 
 from lens_util import fmt
 
+# breakdown tree's basis column for a group whose segments are all one kind
+GROUP_BASIS = {"measured": "measured", "deferred": "sent, not in context",
+               "overhead": "API overhead, measured once"}
+
 
 # --------------------------------------------------------------------------
 # GUI
@@ -98,7 +102,8 @@ class ViewMixin:
         for sg in segs or []:
             kinds[sg.group].add(sg.kind)
         for g, v in sorted(groups.items(), key=lambda kv: -kv[1]):
-            basis = "measured" if kinds.get(g) == {"measured"} else ("deferred" if kinds.get(g) == {"deferred"} else "≈ estimate")
+            only = next(iter(kinds[g])) if len(kinds.get(g) or ()) == 1 else None
+            basis = GROUP_BASIS.get(only, "≈ estimate")
             gid = self.btree.insert("", "end", text=g, values=(fmt(v), f"{100*v/denom:.1f}",
                                                           "█" * int(40 * v / denom), basis))
             for lab, tv in sorted(items[g].items(), key=lambda kv: -kv[1]):
@@ -155,7 +160,8 @@ class ViewMixin:
             self.content.mark_set(mark, "end-1c")
             self.content.mark_gravity(mark, "left")
             sg._mark = mark
-            basis = {"measured": "measured", "deferred": "deferred, not in context"}.get(sg.kind, "≈")
+            basis = {"measured": "measured", "deferred": "deferred: sent, not in context (0 tokens)",
+                     "overhead": "added by the API, measured once"}.get(sg.kind, "≈")
             self.content.insert("end", f" ━━ [{sg.group}] {sg.label} — {fmt(sg.tokens)} tok ({basis}) ━━\n", ("hdr",))
             self.content.insert("end", sg.text if sg.text.endswith("\n") else sg.text + "\n")
         self.state["segs"] = segs

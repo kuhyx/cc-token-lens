@@ -54,7 +54,7 @@ function renderCats(m) {
       <div class="cathead"><i></i><h3>${esc(CATS[c.id].name)}</h3><b>${fmt(c.tok)}</b></div>
       <div class="catpct">${(100 * c.tok / (m.total || 1)).toFixed(1)}% of the request</div>
       <ul>${items.slice(0, 14).map((x) => `<li data-i="${x.i}" title="${esc(x.note || x.where)}">
-          <span class="lab">${esc(x.label)}${x.zero ? ' <em>deferred</em>' : ""}</span>
+          <span class="lab">${esc(x.label)}${x.zero ? ' <em>sent, not in context</em>' : ""}</span>
           <span class="bar"><span style="width:${(100 * x.tok / max).toFixed(1)}%"></span></span>
           <span class="num">${fmt(x.tok)}</span></li>`).join("")}
         ${items.length > 14 ? `<li class="more">+ ${items.length - 14} more (${fmt(items.slice(14).reduce((a, x) => a + x.tok, 0))})</li>` : ""}

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from lens_proxy import _proxy_defer_fn, _proxy_strip_fn, _proxy_strip_system_fn, _proxy_strip_tools_fn, proxy_stats
-from lens_segments import Segment, attribute, classify_user_text, flatten_content, split_headings, spread
+from lens_segments import DEFER_OVERHEAD, Segment, attribute, classify_user_text, flatten_content, split_headings, spread
 from lens_util import estimate_tokens, filter_system_blocks
 
 
@@ -61,12 +61,23 @@ class SegmentsMixin:
             name = tool.get("name", "?")
             txt = json.dumps(tool, ensure_ascii=False, indent=1)
             if tool.get("defer_loading"):
-                s = Segment("Tool definitions (deferred, not loaded)", name, txt)
+                s = Segment("Tool definitions (deferred: sent, not in context)", name, txt)
                 s.est = 0.0
                 s.kind = "deferred"
                 segs.append(s)
             else:
                 segs.append(Segment(f"Tool definition: {name}", f"{name} (definition)", txt))
+        deferred = [t.get("name", "?") for t in tools if t.get("defer_loading")]
+        if deferred:  # the API's own block: kept like a measured part, not scaled
+            s = Segment("Deferred-loading overhead (added by the API)", "flat overhead",
+                        "Not in the request body: the API adds this while at least one tool has "
+                        f"defer_loading: true ({', '.join(deferred)}).\n"
+                        f"{DEFER_OVERHEAD} tokens, measured with count_tokens on 2026-11-29; the same "
+                        "whatever tools are deferred and however many. The deferred definitions "
+                        "themselves cost 0.")
+            s.measured = float(DEFER_OVERHEAD)
+            s.kind = "overhead"
+            segs.append(s)
         for idx, m in enumerate(msgs):
             segs.extend(self._msg_segments(idx, m))
         for s in segs:

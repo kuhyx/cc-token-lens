@@ -19,7 +19,14 @@ class Segment:
     est: float = 0.0    # heuristic weight
     measured: float | None = None  # from API usage (assistant turns)
     tokens: float = 0.0  # final attributed tokens (sums to exact total)
-    kind: str = "est"   # "est" | "measured"
+    kind: str = "est"   # "est" | "measured" | "deferred" | "overhead"
+
+
+# Flat tokens the API adds while at least one tool has defer_loading: true. Not in the request
+# body, the same whatever tools are deferred and however many. The web lens measures it per
+# capture with count_tokens; this offline view uses the number it measured
+# (2026-11-29, claude-cli 2.1.332: 1555 without a deferred tool, 1648 with one or more).
+DEFER_OVERHEAD = 93
 
 
 @dataclass
