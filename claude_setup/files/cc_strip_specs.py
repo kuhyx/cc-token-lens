@@ -27,6 +27,10 @@ _BASH_BG = ("- `run_in_background`: runs detached; you're notified when it exits
             "background an until-loop.")
 
 
+_BASH_BG_CUT = ("A `timeout` above the max is cut to it: if a command needs longer, say so first or "
+                "split it into steps (only BASH_MAX_TIMEOUT_MS in Claude Code's settings raises the max).")
+
+
 def _bash_timeout_line(m, ctx):
     ctx["vars"]["bash_timeout_default"] = m.group(1)
     return ""  # folded into the `timeout` parameter description
@@ -145,8 +149,14 @@ TOOL_SPECS = {
             "run_in_background": [(re.compile(r"Set to true to run this command in the background\."
                                               r"( With it, `timeout` limits how long the command may run "
                                               r"in the background before it is stopped \(default \d+ ms, "
-                                              r"max \d+ ms\)\.)?"),
-                                   lambda m, ctx: DROP)],
+                                              r"max \d+ ms\)\.)?"
+                                              # 2026-12-10 wording: what happens above the max
+                                              r"(?P<cut> A longer `timeout` is cut to the max\. If a command "
+                                              r"needs longer, say so before starting it, or run it as steps "
+                                              r"that each fit\. The user can raise the longest `timeout` "
+                                              r"allowed with BASH_MAX_TIMEOUT_MS in Claude Code's environment "
+                                              r"or settings; exporting it in a shell command has no effect\.)?"),
+                                   lambda m, ctx: _BASH_BG_CUT if m.group("cut") else DROP)],
         },
     },
     **FILE_SPECS,
