@@ -6,10 +6,8 @@ Part of cc-token-lens's `continue` setup component (standard library only).
     cc_continue_launch.py <handoff.md> <cwd> [--model M] [--transcript T] [--dry-run]
 
 With --transcript (the capped session's), the old session's background agents
-end first and the handoff gets a section on each (cc_continue_settle.py): the
-new session never starts beside agents of the old one still at work. With
-CC_CONTINUE_NOTIFY=1 a desktop notification says when it waits for them, and
-where the new session opened (off by default: the JSON line below says it too).
+end first and the handoff gets a section on each (cc_continue_settle.py).
+CC_CONTINUE_NOTIFY=1: desktop notifications of the wait and the route.
 
 Runs `claude [--model M] [--name cont-<stem>] "Implement <handoff.md>"`, adding
 the `claude` wrapper's lean flags when ~/.claude/min-system-prompt.txt exists.
@@ -20,6 +18,8 @@ Where it opens: the first route below that applies AND starts. A route that
 fails to start falls through to the next one.
   inplace    the capped session's own terminal, as if you typed /clear there
              (cc_continue_routes.py r_inplace; Linux, a `claude` wrapper)
+  takeover   the same without that wrapper: its shell waits stopped
+             (cc_continue_takeover.py; Linux)
   custom     $CC_CONTINUE_TERMINAL: a command template, run through the shell;
              {script} = the shell-quoted command line, {cwd} = the folder
              e.g.  CC_CONTINUE_TERMINAL='footclient -D {cwd} sh -c {script}'
@@ -30,14 +30,10 @@ fails to start falls through to the next one.
   kitty      inside kitty with remote control on: a new tab
   terminator inside Terminator: a tab beside you, else a window on your i3
              workspace (cc_continue_linux.py)
-  iterm      macOS iTerm2 ($TERM_PROGRAM=iTerm.app): a new tab
-  terminal   macOS: a new Terminal.app window
-  wt         Windows Terminal ($WT_SESSION, or wt.exe on PATH): a new tab
-  console    Windows: a new console window
+  iterm      macOS iTerm2: a new tab;  terminal  macOS: a Terminal.app window
+  wt         Windows Terminal: a new tab;  console  Windows: a console window
   emulator   Linux/BSD with a display: $TERMINAL, x-terminal-emulator, then
-             the first installed of a long list (gnome-terminal, konsole,
-             ptyxis, xfce4-terminal, terminator, tilix, alacritty, kitty,
-             wezterm, foot, ghostty, xterm, ...)
+             the first installed one cc_continue_routes.EMULATORS knows
   headless   always works: a detached `claude -p` writing <handoff>.log
              (notified only with CC_CONTINUE_NOTIFY=1); resume it with
              `claude --resume <id>`
@@ -48,8 +44,6 @@ If the ticket is still there after $CC_CONTINUE_VERIFY seconds (default 30;
 0 = trust the route), the launcher deletes it and tries the next route. A file
 is deleted once, so exactly one of them wins: a tab that opens late finds no
 ticket, says so and starts nothing, and there are never two sessions.
-(2026-12-05: `terminator --new-tab` exited 0, no tab ever opened, and the gate
-told the user work was "already continuing".)
 Prints one JSON line: {"route": ..., "detail": ...}.
 """
 from __future__ import annotations
@@ -181,7 +175,8 @@ def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = Fal
     stem = os.path.splitext(os.path.basename(handoff))[0]
     ctx = {"handoff": handoff, "cwd": cwd, "argv": argv, "env": clean_env(), "name": f"cont-{stem}"[:40],
            "script": posix_script(argv, cwd), "bat": "",  # both get the route's ticket below
-           "claude_pid": claude_pid, "inplace": os.environ.get("CC_CONTINUE_INPLACE", ""),
+           "claude_pid": claude_pid, "inplace": os.environ.get("CC_CONTINUE_INPLACE", ""), "binary": binary,
+           "runtime_env": RUNTIME_ENV, "python": sys.executable,
            "own_args": own_args(binary, handoff, model) + [prompt]}
     forced = os.environ.get("CC_CONTINUE_ROUTE")
     routes = [r for r in ROUTES if not forced or r[0] in (forced, "headless")]
@@ -194,7 +189,7 @@ def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = Fal
         # launcher unlinks it when it gives the route up. Exactly one unlink succeeds, so a tab that
         # opens late never starts a second session. Headless runs claude itself, after every earlier
         # ticket is settled: it needs none.
-        ticket = None if name == "headless" else f"{os.path.splitext(handoff)[0]}.ticket-{name}"
+        ticket = None if name in ("headless", "takeover") else f"{os.path.splitext(handoff)[0]}.ticket-{name}"
         if name == "inplace":  # the wrapper's request file is the ticket
             ticket = inplace_ticket(ctx)
             if not ticket:
@@ -273,6 +268,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     handoff = os.path.abspath(a.handoff)
+    if a.claude_pid:  # now, while that pid surely is the capped claude
+        __import__("cc_continue_takeover").remember(a.claude_pid)
     if a.transcript and not a.dry_run:
         settle_agents(a.transcript, handoff)
     try:
@@ -284,6 +281,8 @@ def main(argv: list[str]) -> int:
     elif r["route"] not in ("headless", "dry-run"):  # headless sends its own
         _notify("Claude continues in a new session", f"Opened: {r['detail']}\n{handoff}", clean_env())
     print(json.dumps(r), flush=True)
+    if r["route"] == "takeover":  # the new sessions run under this launcher, on the old terminal
+        __import__("cc_continue_takeover").serve()
     return 0 if r["route"] != "failed" else 1
 
 

@@ -1,9 +1,8 @@
 """Terminal routes for cc_continue_launch.py: the ways to open the fresh session, tried in order.
 
-Route inplace: the `claude` shell wrapper runs each session with $CC_CONTINUE_INPLACE=<request file> and loops:
-at the cap the launcher writes the next session there (its cwd, then one arg per line) and ends the old session
-(SIGTERM: claude restores the terminal), and the wrapper, finding the file, starts the new one in the same
-terminal, as if the user had typed /clear and "Implement <handoff>". Linux (/proc) only.
+Route inplace: the `claude` wrapper runs each session with $CC_CONTINUE_INPLACE=<request file> and loops: the
+launcher writes the next session there (cwd, then one arg per line) and ends the old one (SIGTERM); the wrapper
+starts the new one in the same terminal, as if you typed /clear. Linux (/proc) only.
 
 Each route takes the launch context (handoff, cwd, argv, env, name, script, bat) and
 returns a detail string, or raises / returns None so the next route is tried.
@@ -118,24 +117,28 @@ def inplace_ticket(ctx) -> str | None:
     return ctx["inplace"]
 
 
-def session_pid() -> int | None:
-    """The capped claude process, when its `claude` shell wrapper offers a continuation in place
-    ($CC_CONTINUE_INPLACE): the topmost ancestor of this hook started with that variable. Linux only."""
-    req = os.environ.get("CC_CONTINUE_INPLACE")
-    if not req:
-        return None
-    found, pid = None, os.getppid()
+def _ancestors():
+    pid = os.getppid()
     for _ in range(20):
         if pid <= 1:
-            break
-        if _is_session(pid, req):
-            found = pid
+            return
+        yield pid
         try:
             with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
                 pid = int(f.read().rsplit(")", 1)[1].split()[1])  # comm may hold spaces and parens
         except (OSError, ValueError, IndexError):
-            break
-    return found
+            return
+
+
+def session_pid() -> int | None:
+    """The capped claude, seen from its hook: the topmost ancestor started with $CC_CONTINUE_INPLACE,
+    else $CLAUDE_PID (set for hooks) if it is an ancestor. Linux only."""
+    req, pid = os.environ.get("CC_CONTINUE_INPLACE"), os.environ.get("CLAUDE_PID", "")
+    if req:
+        found = [p for p in _ancestors() if _is_session(p, req)]
+        if found:
+            return found[-1]
+    return int(pid) if pid.isdigit() and int(pid) in _ancestors() else None
 
 
 def r_inplace(ctx):
@@ -154,6 +157,14 @@ def r_inplace(ctx):
         while _is_session(pid, req) and time.monotonic() < deadline:
             time.sleep(0.1)
     return None if _is_session(pid, req) else f"in place: the capped session's terminal (pid {pid} ended)"
+
+
+def r_takeover(ctx):
+    """The capped session's terminal, its shell stopped meanwhile (cc_continue_takeover.py)."""
+    if WINDOWS or MACOS or os.environ.get("CC_CONTINUE_TAKEOVER") == "0" or not os.path.isdir("/proc"):
+        return None
+    import cc_continue_takeover
+    return cc_continue_takeover.take(ctx)
 
 
 def r_custom(ctx):
@@ -339,6 +350,6 @@ def r_headless(ctx):
     return f"headless, log {log}; resume: {resume}"
 
 
-ROUTES = [("inplace", r_inplace), ("custom", r_custom), ("tmux", r_tmux), ("screen", r_screen), ("zellij", r_zellij),
+ROUTES = [("inplace", r_inplace), ("takeover", r_takeover), ("custom", r_custom), ("tmux", r_tmux), ("screen", r_screen), ("zellij", r_zellij),
           ("wezterm", r_wezterm), ("kitty", r_kitty), ("terminator", r_terminator), ("iterm", r_iterm),
           ("terminal", r_terminal), ("wt", r_wt), ("console", r_console), ("emulator", r_emulator), ("headless", r_headless)]

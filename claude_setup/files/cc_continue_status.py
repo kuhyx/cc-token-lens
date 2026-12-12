@@ -34,6 +34,6 @@ def when_where(transcript: Path, in_place: bool = False) -> str:
     when = (f"once the {running} background agent{'s' if running > 1 else ''} of this session hand off (they are "
             f"told to stop; at most {max(1, wait // 60)} min)" if running else "within seconds")
     if in_place:
-        return f"{when}, in this terminal: this session ends and the new one starts in its place"
+        return f"{when}, in this terminal: this session ends and the new one starts in its place (else a new window)"
     return (f"{when}, in a terminal tab/window on the workspace you are on then; a desktop notification says where "
             "(don't start the same work by hand)")
