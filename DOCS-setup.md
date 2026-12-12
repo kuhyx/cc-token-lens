@@ -178,7 +178,7 @@ The hook picks the first route in this list that fits and starts.
   It then holds `alacritty`, `kitty`, `wezterm`, `foot`, `ghostty`, `xterm`, and more.
 - With none of these (`ssh`, no screen), it runs `claude -p` in the back.
   That session writes its log to `<handoff>.log`.
-  A pop-up shows you the `claude --resume <id>` command to pick it up.
+  `claude --resume <id>` picks it up; the launcher log holds the id.
 
 For each other case, you can set your own command in `CC_CONTINUE_TERMINAL`.
 One such value reads `CC_CONTINUE_TERMINAL='footclient -D {cwd} sh -c {script}'`.
@@ -192,6 +192,8 @@ The hook may still find the stamp file after that.
 Then the hook wipes it and tries the next route.
 A tab that starts late finds no stamp and starts nothing.
 So the hook never starts two new sessions.
+The hook shows no pop-ups.
+`CC_CONTINUE_NOTIFY=1` turns them on: where the new session opened, a wait for agents, a failed start.
 `CC_CONTINUE_CAP=200000` moves the cap.
 `CC_CONTINUE=0` keeps the cap but never starts a new session.
 The hook stops a chain of hand-offs at 100 (`CC_CONTINUE_MAX_DEPTH`).

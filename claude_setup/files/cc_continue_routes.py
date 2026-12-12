@@ -228,6 +228,11 @@ def r_emulator(ctx):
 
 
 def _notify(title: str, body: str, env: dict):
+    """Desktop notification, off unless CC_CONTINUE_NOTIFY=1 (the user, 2026-12-12: ignored, only clutter).
+
+    What it would say is in the launcher's JSON line (its log) either way."""
+    if os.environ.get("CC_CONTINUE_NOTIFY") != "1":
+        return
     try:
         if MACOS:
             _osascript([f"display notification {_as_str(body)} with title {_as_str(title)}"], env)

@@ -7,8 +7,9 @@ Part of cc-token-lens's `continue` setup component (standard library only).
 
 With --transcript (the capped session's), the old session's background agents
 end first and the handoff gets a section on each (cc_continue_settle.py): the
-new session never starts beside agents of the old one still at work. A desktop
-notification says when it waits for them, and where the new session opened.
+new session never starts beside agents of the old one still at work. With
+CC_CONTINUE_NOTIFY=1 a desktop notification says when it waits for them, and
+where the new session opened (off by default: the JSON line below says it too).
 
 Runs `claude [--model M] [--name cont-<stem>] "Implement <handoff.md>"`, adding
 the `claude` wrapper's lean flags when ~/.claude/min-system-prompt.txt exists.
@@ -35,8 +36,9 @@ fails to start falls through to the next one.
              the first installed of a long list (gnome-terminal, konsole,
              ptyxis, xfce4-terminal, terminator, tilix, alacritty, kitty,
              wezterm, foot, ghostty, xterm, ...)
-  headless   always works: a detached `claude -p` writing <handoff>.log, plus
-             a desktop notification; resume it with `claude --resume <id>`
+  headless   always works: a detached `claude -p` writing <handoff>.log
+             (notified only with CC_CONTINUE_NOTIFY=1); resume it with
+             `claude --resume <id>`
 Force one with CC_CONTINUE_ROUTE=<name> (it still falls back to headless).
 A route's word is not taken for it. Each terminal route gets a one-shot ticket
 file next to the handoff; its script deletes the ticket before it runs claude.
