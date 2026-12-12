@@ -31,6 +31,10 @@ _BASH_BG_CUT = ("A `timeout` above the max is cut to it: if a command needs long
                 "split it into steps (only BASH_MAX_TIMEOUT_MS in Claude Code's settings raises the max).")
 
 
+_BASH_BG_SPLIT = ("If a command needs longer than the max, split it or tell the user first (they can "
+                  "raise it with BASH_MAX_TIMEOUT_MS).")
+
+
 def _bash_timeout_line(m, ctx):
     ctx["vars"]["bash_timeout_default"] = m.group(1)
     return ""  # folded into the `timeout` parameter description
@@ -56,6 +60,16 @@ TOOL_SPECS = {
                 "directories (outside them: back to the start folder; on failure: unchanged). Prefer "
                 "absolute paths: `cd` in a compound command can trigger a permission prompt. Env vars "
                 "and functions don't persist.",
+            "- `cd` carries to the next call only in the main session, if the command succeeds and "
+            "ends inside the working directories. Outside them the shell returns to the start folder; "
+            "otherwise it stays where it was. Prefer absolute paths — `cd` in a compound command can "
+            "trigger a permission prompt. Shell state (env vars, functions) does not persist; aliases "
+            "and functions from the user's profile are loaded.":
+                "- `cd` carries to the next call (main session only) if the command succeeds and ends "
+                "inside the working directories (outside them: back to the start folder; on failure: "
+                "unchanged). Prefer absolute paths: `cd` in a compound command can trigger a permission "
+                "prompt. Env vars and functions you set don't persist; the profile's aliases and "
+                "functions are loaded.",
             "- IMPORTANT: Avoid using this tool to run `cat`, `head`, `tail`, `sed`, `awk`, or `echo` "
             "commands, unless explicitly instructed or after you have verified that a dedicated tool "
             "cannot accomplish your task. Instead, use the appropriate dedicated tool as this will "
@@ -155,8 +169,12 @@ TOOL_SPECS = {
                                               r"needs longer, say so before starting it, or run it as steps "
                                               r"that each fit\. The user can raise the longest `timeout` "
                                               r"allowed with BASH_MAX_TIMEOUT_MS in Claude Code's environment "
-                                              r"or settings; exporting it in a shell command has no effect\.)?"),
-                                   lambda m, ctx: _BASH_BG_CUT if m.group("cut") else DROP)],
+                                              r"or settings; exporting it in a shell command has no effect\.)?"
+                                              # 2026-12-12 wording: shorter, no "cut to the max"
+                                              r"(?P<split> If a command needs longer, split it or first tell "
+                                              r"the user, who can raise the max with BASH_MAX_TIMEOUT_MS\.)?"),
+                                   lambda m, ctx: _BASH_BG_CUT if m.group("cut") else
+                                   _BASH_BG_SPLIT if m.group("split") else DROP)],
         },
     },
     **FILE_SPECS,
