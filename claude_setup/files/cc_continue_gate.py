@@ -237,6 +237,7 @@ def subagent_gate(event: dict, cap: int) -> int:
 
 
 def main() -> int:
+    from cc_reboot_notice import reboot_notice  # inside the fail-open try
     cap = int(os.environ.get("CC_CONTINUE_CAP", "150000"))
     event = json.load(sys.stdin)
     if event.get("agent_id"):  # a subagent: its own context is measured, never the parent's
@@ -244,7 +245,13 @@ def main() -> int:
     transcript = Path(event["transcript_path"])
     ctx, model = last_call(transcript)
     if ctx < cap:
-        warn(event, transcript, ctx, cap)
+        notice = reboot_notice(event)  # planned reboot: once per session, in place of the warning
+        if notice and event.get("hook_event_name") == "UserPromptSubmit":
+            print(notice)
+        elif notice:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": notice}}))
+        else:
+            warn(event, transcript, ctx, cap)
         if (STATE_DIR / f"capped-{transcript.stem}").exists():  # under the cap again (/compact): its agents may work
             (STATE_DIR / f"capped-{transcript.stem}").unlink()
         return 0
