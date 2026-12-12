@@ -12,13 +12,17 @@ terminal, and the kernel refuses injected keystrokes (dev.tty.legacy_tiocsti=0).
      session gets $CC_CONTINUE_INPLACE, so its own cap continues here again (route inplace, this loop);
   4. when the last session exits, or anything fails, resumes (SIGCONT) the shell: it reaps the old claude and
      shows its prompt as after any exit.
-If the launcher is killed with SIGKILL the shell stays stopped: `kill -CONT <pid>` (the detail names it).
+A watchdog (this file, run as `watch`) resumes the shell and ends the sessions if the launcher dies unasked
+(SIGKILL, OOM), so the terminal is never left with a stopped shell. A `--debug-file` on the old claude's command
+line (the user's wrapper adds one) gets a fresh one in the same folder for each new session.
 """
 from __future__ import annotations
 
 import os
+import select
 import signal
 import subprocess
+import sys
 import time
 
 HOME = os.path.expanduser("~")
@@ -71,8 +75,56 @@ def plan(pid: int) -> dict | None:
     sh = stat(st[1])
     if st[1] <= 1 or not sh or sh[2] != st[2]:
         return None
-    return {"pid": pid, "start": start, "tty": tty, "shell": st[1], "shell_start": sh[3],
+    return {"pid": pid, "start": start, "tty": tty, "shell": st[1], "shell_start": sh[3], "debug_dir": debug_dir(pid),
             "env": {k.decode(errors="replace"): v.decode(errors="replace") for k, v in env.items()}}
+
+
+def debug_dir(pid: int) -> str:
+    """The folder of the old claude's --debug-file, or ''."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            argv = f.read().decode(errors="replace").split("\0")
+    except OSError:
+        return ""
+    for i, a in enumerate(argv):
+        path = argv[i + 1] if a == "--debug-file" and i + 1 < len(argv) else a[13:] if a.startswith("--debug-file=") else ""
+        if path:
+            return os.path.dirname(path)
+    return ""
+
+
+def _prune(folder: str, keep: int = 20) -> None:
+    """Keep the newest `keep` claude-*.log in the folder, as the wrapper does before adding one."""
+    try:
+        logs = [os.path.join(folder, n) for n in os.listdir(folder) if n.startswith("claude-") and n.endswith(".log")]
+        for old in sorted(logs, key=os.path.getmtime, reverse=True)[keep:]:
+            os.remove(old)
+    except OSError:
+        pass
+
+
+def watch(launcher: int, shell: int, start: int) -> None:
+    """Wait for the launcher to end. If it was not dismissed first, it died unasked: end its sessions (its
+    process group) and resume the shell."""
+    try:
+        fd = os.pidfd_open(launcher)  # exact: a reused pid is never mistaken for it
+        select.select([fd], [], [])
+    except (AttributeError, OSError):  # no pidfd (Python < 3.9, Linux < 5.3): poll
+        while stat(launcher) and stat(launcher)[0] not in "ZX":
+            time.sleep(0.5)
+    try:
+        os.killpg(launcher, signal.SIGTERM)
+    except OSError:
+        pass
+    _resume(shell, start)
+
+
+def _watchdog(shell: int, start: int):
+    if os.getpgrp() != os.getpid():
+        os.setpgid(0, 0)  # the sessions share the launcher's group: what the watchdog ends
+    return subprocess.Popen([sys.executable, os.path.abspath(__file__), "watch", str(os.getpid()), str(shell),
+                             str(start)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def _end(pid: int, start: int) -> bool:
@@ -109,7 +161,9 @@ def take(ctx) -> str | None:
     fd = os.open(p["tty"], os.O_RDWR | os.O_NOCTTY)
     time.sleep(float(os.environ.get("CC_CONTINUE_INPLACE_GRACE", "1")))  # the old session shows its stop note
     shell, sstart = p["shell"], p["shell_start"]
+    dog = None
     try:
+        dog = _watchdog(shell, sstart)
         os.kill(shell, signal.SIGSTOP)
         if not _wait_state(shell, sstart, "T") or not _end(p["pid"], p["start"]):
             raise OSError("the shell did not stop, or claude did not end")
@@ -118,10 +172,12 @@ def take(ctx) -> str | None:
             subprocess.run([ctx["python"], CTL, "ensure"], env=env, stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         termios.tcflush(fd, termios.TCIFLUSH)  # mouse reports and keys sent to the dying session
-        PENDING = Session(fd, shell, sstart, env, ctx["binary"])
+        PENDING = Session(fd, shell, sstart, env, ctx["binary"], p["debug_dir"], dog)
         PENDING.start(ctx["argv"], ctx["cwd"])
     except Exception:
         _resume(shell, sstart)
+        if dog:
+            dog.terminate()
         os.close(fd)
         PENDING = None
         return None
@@ -140,14 +196,18 @@ def _resume(pid: int, start: int) -> None:
 class Session:
     """The new sessions on the taken terminal, one after another, like the `claude` wrapper's loop."""
 
-    def __init__(self, fd, shell, shell_start, env, binary):
+    def __init__(self, fd, shell, shell_start, env, binary, debug="", dog=None):
         self.fd, self.shell, self.shell_start, self.env, self.binary = fd, shell, shell_start, env, binary
-        self.child, self.req = None, ""
+        self.child, self.req, self.debug, self.dog = None, "", debug, dog
 
     def start(self, argv, cwd):
         os.makedirs(INPLACE_DIR, exist_ok=True)
         self.req = os.path.join(INPLACE_DIR, f"{os.getpid()}-{time.time_ns()}")
         env = dict(self.env, CC_CONTINUE_INPLACE=self.req)
+        if self.debug and os.path.isdir(self.debug):  # as the wrapper names them: claude-<time>-<shell pid>.log
+            log = os.path.join(self.debug, f"claude-{time.strftime('%Y%m%d-%H%M%S')}-{self.shell}.log")
+            argv = [*argv[:len(self.binary)], "--debug-file", log, *argv[len(self.binary):]]
+            _prune(self.debug)
         self.child = subprocess.Popen(argv, cwd=cwd if os.path.isdir(cwd) else HOME, env=env,
                                       stdin=self.fd, stdout=self.fd, stderr=self.fd)
 
@@ -210,6 +270,8 @@ class Session:
             if self.child and self.child.poll() is None:
                 self.child.terminate()
             _resume(self.shell, self.shell_start)
+            if self.dog:
+                self.dog.terminate()  # dismissed: this was no death
             os.close(self.fd)
 
 
@@ -217,3 +279,7 @@ def serve() -> None:
     """Run the taken terminal's sessions to the end (route takeover chose it), then give the shell it back."""
     if PENDING:
         PENDING.serve()
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["watch"]:
+    watch(*map(int, sys.argv[2:5]))

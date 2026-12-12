@@ -67,11 +67,51 @@ class TakeOver(unittest.TestCase):
                 return [json.loads(x) for x in got]
             time.sleep(0.05)
 
-    def test_new_session_runs_on_the_old_terminal_while_its_shell_waits(self):
+    def shell(self):
+        """A terminal whose shell (an old one: no request file) runs a capped session with a --debug-file."""
+        self.logs = os.path.join(self.home, "logs")
+        os.makedirs(self.logs)
         pid, fd = pty.fork()
-        if pid == 0:  # the terminal's shell, an old one: no request file for claude
+        if pid == 0:
             os.environ.update(self.env, USER_MARKER="from-the-shell", SHELL_PID=str(os.getpid()))
-            os.execv("/bin/sh", ["sh", "-c", f"'{self.claude}' first; echo SHELL-RESUMED; sleep 1"])
+            os.execv("/bin/sh", ["sh", "-c", f"'{self.claude}' --debug-file '{self.logs}/old.log' first; "
+                                             "echo SHELL-RESUMED; sleep 1"])
+        return pid, fd
+
+    def test_launcher_killed_hard_still_gives_the_terminal_back(self):
+        pid, fd = self.shell()
+        try:
+            first = self.lines(1)[0]
+            launcher = subprocess.Popen([sys.executable, tc.LAUNCH, self.handoff, self.work, "--claude-pid",
+                                         str(first["pid"])], env=self.env, stdout=subprocess.PIPE, text=True)
+            self.assertEqual(json.loads(launcher.stdout.readline())["route"], "takeover")
+            second = self.lines(2)[1]
+            launcher.kill()
+            launcher.wait()
+            screen, deadline = b"", time.monotonic() + 10
+            while b"SHELL-RESUMED" not in screen and time.monotonic() < deadline:
+                if select.select([fd], [], [], 0.05)[0]:
+                    try:
+                        screen += os.read(fd, 65536)
+                    except OSError:
+                        break
+            self.assertIn(b"SHELL-RESUMED", screen)  # the watchdog resumed the shell
+            for _ in range(50):  # and ended the orphaned session
+                if not os.path.exists(f"/proc/{second['pid']}") or \
+                        open(f"/proc/{second['pid']}/stat").read().rsplit(")", 1)[1].split()[0] == "Z":
+                    break
+                time.sleep(0.1)
+            else:
+                self.fail("the orphaned session still runs")
+        finally:
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+            os.waitpid(pid, 0)
+
+    def test_new_session_runs_on_the_old_terminal_while_its_shell_waits(self):
+        pid, fd = self.shell()
         screen = b""
 
         def pump(secs):
@@ -94,6 +134,8 @@ class TakeOver(unittest.TestCase):
             self.assertEqual(second["argv"][-1], f"Implement {self.handoff}")
             self.assertEqual(second["marker"], "from-the-shell")  # the old session's environment
             self.assertTrue(second["inplace"])  # its own cap continues in place too
+            i = second["argv"].index("--debug-file")  # a fresh log beside the old one, as the wrapper names them
+            self.assertRegex(second["argv"][i + 1], rf"^{self.logs}/claude-\d{{8}}-\d{{6}}-{pid}\.log$")
             os.write(fd, b"typed-into-the-terminal\n")
             done = self.lines(3)[2]
             self.assertEqual(done["typed"], "typed-into-the-terminal")  # the new session, not the shell, read it
