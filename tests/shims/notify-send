@@ -1,0 +1,3 @@
+#!/bin/sh
+# tests: cc_continue toasts never reach the real desktop (detached launchers outlive their fake HOME)
+exit 0
