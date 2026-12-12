@@ -24,7 +24,9 @@ def fake_home():
     env = dict(os.environ, HOME=home, USERPROFILE=home, XDG_CONFIG_HOME=os.path.join(home, ".config"),
                XDG_CACHE_HOME=os.path.join(home, ".cache"), APPDATA=os.path.join(home, "AppData", "Roaming"),
                SHELL="/bin/bash", CC_STRIP_HANDOFF_WAIT="0")
+    # CC_CONTINUE_INPLACE, CLAUDE_PID: a test run from a Claude session must never end that session (route inplace)
     for k in ("CC_STRIP_PORT", "CC_STRIP_CERT_DIR", "NOTIFY_SOCKET", "WATCHDOG_USEC", "CLAUDECODE",
+              "CC_CONTINUE_INPLACE", "CLAUDE_PID",
               "ANTHROPIC_BASE_URL", "DBUS_SESSION_BUS_ADDRESS"):
         env.pop(k, None)
     # tests/shims first on PATH (a no-op notify-send): cc_continue's "Claude continues ..." toasts never reach

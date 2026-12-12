@@ -18,6 +18,8 @@ the tab stays open with your shell.
 
 Where it opens: the first route below that applies AND starts. A route that
 fails to start falls through to the next one.
+  inplace    the capped session's own terminal, as if you typed /clear there
+             (cc_continue_routes.py r_inplace; Linux, a `claude` wrapper)
   custom     $CC_CONTINUE_TERMINAL: a command template, run through the shell;
              {script} = the shell-quoted command line, {cwd} = the folder
              e.g.  CC_CONTINUE_TERMINAL='footclient -D {cwd} sh -c {script}'
@@ -63,7 +65,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 # cc_continue_routes.py: here, else where a linked install's symlink points (one added since the last setup install)
 sys.path[:0] = dict.fromkeys([HERE, os.path.dirname(os.path.realpath(__file__))])
-from cc_continue_routes import ROUTES, _notify  # noqa: E402 (needs the sys.path line)
+from cc_continue_routes import ROUTES, _notify, inplace_ticket, put_ticket  # noqa: E402 (needs the sys.path line)
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.path.join(HOME, ".claude")
 WRAPPER_FLAGS = os.path.join(CLAUDE_DIR, "wrapper-flags")  # what the `claude` wrapper adds, one per line
@@ -71,7 +73,7 @@ CTL = os.path.join(CLAUDE_DIR, "scripts", "cc_strip_ctl.py")
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 # Runtime variables of the capped session: the new one must not think it is its child.
-RUNTIME_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT",
+RUNTIME_ENV = ("CLAUDECODE", "CLAUDE_PID", "CC_CONTINUE_INPLACE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT",
                "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SSE_PORT",
                "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ATTENDED")
 
@@ -101,14 +103,18 @@ def supports(binary: list[str], flag: str) -> bool:
     return flag in out
 
 
-def session_args(handoff: str, model: str | None) -> list[str]:
-    binary = claude_argv()
-    args = list(binary)
-    if model:
-        args += ["--model", model]
+def own_args(binary: list[str], handoff: str, model: str | None) -> list[str]:
+    """The new session's own flags, before the prompt: what a `claude` shell wrapper is given (route inplace)."""
+    args = ["--model", model] if model else []
     stem = os.path.splitext(os.path.basename(handoff))[0]
     if supports(binary, "--name"):
         args += ["--name", f"cont-{stem}"]
+    return args
+
+
+def session_args(handoff: str, model: str | None, binary: list[str] | None = None) -> list[str]:
+    binary = binary or claude_argv()
+    args = list(binary) + own_args(binary, handoff, model)
     try:
         with open(WRAPPER_FLAGS, encoding="utf-8") as f:
             args += [line for line in f.read().splitlines() if line]
@@ -165,13 +171,18 @@ def write_batch(argv: list[str], cwd: str, handoff: str, ticket: str | None = No
 
 
 
-def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = False) -> dict:
+def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = False,
+           claude_pid: int | None = None) -> dict:
     if not os.path.isdir(cwd):
         cwd = HOME
-    argv = session_args(handoff, model) + [f"Implement {handoff}"]
+    binary = claude_argv()
+    prompt = f"Implement {handoff}"
+    argv = session_args(handoff, model, binary) + [prompt]
     stem = os.path.splitext(os.path.basename(handoff))[0]
     ctx = {"handoff": handoff, "cwd": cwd, "argv": argv, "env": clean_env(), "name": f"cont-{stem}"[:40],
-           "script": posix_script(argv, cwd), "bat": ""}  # both get the route's ticket below
+           "script": posix_script(argv, cwd), "bat": "",  # both get the route's ticket below
+           "claude_pid": claude_pid, "inplace": os.environ.get("CC_CONTINUE_INPLACE", ""),
+           "own_args": own_args(binary, handoff, model) + [prompt]}
     forced = os.environ.get("CC_CONTINUE_ROUTE")
     routes = [r for r in ROUTES if not forced or r[0] in (forced, "headless")]
     if dry_run:
@@ -184,9 +195,12 @@ def launch(handoff: str, cwd: str, model: str | None = None, dry_run: bool = Fal
         # opens late never starts a second session. Headless runs claude itself, after every earlier
         # ticket is settled: it needs none.
         ticket = None if name == "headless" else f"{os.path.splitext(handoff)[0]}.ticket-{name}"
-        if ticket:
-            with open(ticket, "w", encoding="utf-8") as f:
-                f.write(name + "\n")
+        if name == "inplace":  # the wrapper's request file is the ticket
+            ticket = inplace_ticket(ctx)
+            if not ticket:
+                continue  # no wrapper offering it, or the old session is gone
+        elif ticket:
+            put_ticket(ticket, name + "\n")
             ctx["script"] = posix_script(argv, cwd, ticket)
             if WINDOWS:
                 ctx["bat"] = write_batch(argv, cwd, handoff, ticket, name)
@@ -255,13 +269,14 @@ def main(argv: list[str]) -> int:
     ap.add_argument("cwd")
     ap.add_argument("--model")
     ap.add_argument("--transcript")
+    ap.add_argument("--claude-pid", type=int, help="the capped session's process (route inplace ends it)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     handoff = os.path.abspath(a.handoff)
     if a.transcript and not a.dry_run:
         settle_agents(a.transcript, handoff)
     try:
-        r = launch(handoff, os.path.abspath(a.cwd), a.model, a.dry_run)
+        r = launch(handoff, os.path.abspath(a.cwd), a.model, a.dry_run, a.claude_pid)
     except Exception as e:  # e.g. claude not found: still report, so the gate can retry
         r = {"route": "failed", "detail": f"{e.__class__.__name__}: {e}"}
     if r["route"] == "failed" and not a.dry_run:

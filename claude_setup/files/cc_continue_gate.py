@@ -2,18 +2,15 @@
 """Context cap + zero-token auto-continue (cc-token-lens `continue` component).
 
 A UserPromptSubmit and PreToolUse hook. It reads the newest main-thread
-assistant `usage` from the transcript tail. Under the cap it prints nothing and
-exits 0, so the model never sees it. At or over the cap ($CC_CONTINUE_CAP,
+assistant `usage` from the transcript tail. Under the cap it prints nothing. At or over the cap ($CC_CONTINUE_CAP,
 default 150000 tokens):
   1. it writes ~/.claude/handoff/auto-<session>.md straight from the transcript
      (cc_continue_handoff.py, no model call, so no tokens are spent);
-  2. it starts cc_continue_launch.py detached, which opens a fresh
-     `claude "Implement <handoff>"` in a new tab/window of whatever terminal
-     you are in (tmux, screen, zellij, WezTerm, kitty, iTerm2, Terminal.app,
-     Windows Terminal, a console window, any Linux emulator), headless last.
-     The session's own background agents are refused from then on and end
-     with a handoff reply; the launcher waits for them (cc_continue_settle.py),
-     and the stop note says so, and where the session will open;
+  2. it starts cc_continue_launch.py detached: a fresh `claude "Implement
+     <handoff>"` in place of this one ($CC_CONTINUE_INPLACE, set by the
+     `claude` wrapper), else in a new tab/window, headless last. Background
+     agents are refused from then on and end with a handoff reply; the
+     launcher waits for them (cc_continue_settle.py); the stop note says so;
   3. it stops the current turn: UserPromptSubmit -> exit 2 (prompt blocked,
      reason shown to you only); PreToolUse -> {"continue": false} plus a deny,
      so the pending tool never runs. The handoff records that call for redo.
@@ -175,8 +172,10 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
     cmd = [sys.executable, str(HERE / "cc_continue_launch.py"), str(path), str(cwd), "--transcript", str(transcript)]
     if model:
         cmd += ["--model", model]
+    pid = None if WINDOWS else __import__("cc_continue_routes").session_pid()  # route inplace ends it
+    cmd += ["--claude-pid", str(pid)] if pid else []
     _detached(cmd, memo / "launch.json")
-    return f"continuing automatically in a new session {status.when_where(transcript)}; handoff: {path}"
+    return f"continuing automatically in a new session {status.when_where(transcript, bool(pid))}; handoff: {path}"
 
 
 SUBAGENT_HANDOFF = (

@@ -21,6 +21,9 @@ def _psq(s):
     return "'" + s.replace("'", "''") + "'"
 
 
+INPLACE_DIR = os.path.join(HOME, ".claude", "cache", "cc-continue", "inplace")
+
+
 def posix_block(with_proxy, port):
     subs = "|".join(profile.SUBCOMMANDS)
     port_env = f"CC_STRIP_PORT={port} " if port != 47823 else ""
@@ -28,16 +31,33 @@ def posix_block(with_proxy, port):
     return (f"{BEGIN}\n"
             "# Added by `cc-token-lens setup install`; `cc-token-lens setup uninstall` removes it.\n"
             "# Every session: cc_strip_proxy running, then the flags in ~/.claude/wrapper-flags (empty system prompt file, no global MCP servers, ...).\n"
+            "# At the context cap, cc_continue_launch.py writes the next session (cwd, then one arg per line) to\n"
+            "# $CC_CONTINUE_INPLACE and ends this one: the loop starts it here, as if you had typed /clear.\n"
             "claude() {\n"
             f"  case \"${{1:-}}\" in\n    {subs}) command claude \"$@\"; return ;;\n  esac\n"
+            "  local _n _f _rc _req _l _cwd\n"
+            "  while :; do\n"
             f"{ensure}"
             # the flags are read now, not baked in: a changed list reaches shells that are already open
             f"  if [ -r {_sq(_p(WRAPPER_FLAGS))} ]; then\n"
-            "    local _n=$# _f\n"
+            "    _n=$#\n"
             f"    while IFS= read -r _f || [ -n \"$_f\" ]; do [ -z \"$_f\" ] || set -- \"$@\" \"$_f\"; done < {_sq(_p(WRAPPER_FLAGS))}\n"
             "    while [ \"$_n\" -gt 0 ]; do set -- \"$@\" \"$1\"; shift; _n=$((_n - 1)); done\n"
             "  fi\n"
-            "  command claude \"$@\"\n"
+            f"  _req={_sq(_p(INPLACE_DIR))}/$$-$RANDOM$RANDOM\n"
+            "  mkdir -p \"${_req%/*}\" 2>/dev/null\n"
+            "  CC_CONTINUE_INPLACE=\"$_req\" command claude \"$@\"\n"
+            "  _rc=$?\n"
+            # rename: atomic, and fails once the launcher gave the route up, so a session never starts twice
+            "  command mv -f -- \"$_req\" \"$_req.taken\" 2>/dev/null || return $_rc\n"
+            "  set --; _cwd=\n"
+            "  while IFS= read -r _l || [ -n \"$_l\" ]; do\n"
+            "    if [ -z \"$_cwd\" ]; then _cwd=$_l; else set -- \"$@\" \"$_l\"; fi\n"
+            "  done < \"$_req.taken\"\n"
+            "  command rm -f -- \"$_req.taken\"\n"
+            "  cd -- \"$_cwd\" 2>/dev/null\n"
+            "  printf 'claude: context cap, continuing in place: %s\\n' \"$_cwd\"\n"
+            "  done\n"
             "}\n"
             f"{END}\n")
 

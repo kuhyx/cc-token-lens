@@ -1,5 +1,10 @@
 """Terminal routes for cc_continue_launch.py: the ways to open the fresh session, tried in order.
 
+Route inplace: the `claude` shell wrapper runs each session with $CC_CONTINUE_INPLACE=<request file> and loops:
+at the cap the launcher writes the next session there (its cwd, then one arg per line) and ends the old session
+(SIGTERM: claude restores the terminal), and the wrapper, finding the file, starts the new one in the same
+terminal, as if the user had typed /clear and "Implement <handoff>". Linux (/proc) only.
+
 Each route takes the launch context (handoff, cwd, argv, env, name, script, bat) and
 returns a detail string, or raises / returns None so the next route is tried.
 """
@@ -73,6 +78,82 @@ def _run_ok(cmd: list[str], env: dict, cwd: str | None = None) -> bool:
         return subprocess.run(cmd, env=env, cwd=cwd, capture_output=True, timeout=15).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def _is_session(pid: int, request: str) -> bool:
+    """True while `pid` is the live claude the wrapper started with CC_CONTINUE_INPLACE=`request`
+    (a reused pid, or a zombie whose environ reads empty, is not)."""
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as f:
+            return f"CC_CONTINUE_INPLACE={request}".encode() in f.read().split(b"\0")
+    except OSError:
+        return False
+
+
+def inplace_request(ctx) -> str:
+    """What the wrapper reads to start the new session in the old one's terminal: the cwd, then one arg per
+    line. '' when the route does not apply: no wrapper offering it, the old session gone, or a newline in an arg."""
+    req, pid = ctx.get("inplace"), ctx.get("claude_pid")
+    if WINDOWS or not req or not pid or not os.path.isdir(os.path.dirname(req)) or not _is_session(pid, req):
+        return ""
+    lines = [ctx["cwd"], *ctx["own_args"]]
+    return "" if any("\n" in x or "\r" in x for x in lines) else "\n".join(lines) + "\n"
+
+
+def put_ticket(path: str, body: str) -> None:
+    """Whole or not at all: a terminal (or the wrapper, route inplace) may take it any moment."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(body)
+    os.replace(tmp, path)
+
+
+def inplace_ticket(ctx) -> str | None:
+    """The wrapper's request file, written: the route's ticket (the wrapper renames it away before it runs
+    claude). None when the route does not apply."""
+    body = inplace_request(ctx)
+    if not body:
+        return None
+    put_ticket(ctx["inplace"], body)
+    return ctx["inplace"]
+
+
+def session_pid() -> int | None:
+    """The capped claude process, when its `claude` shell wrapper offers a continuation in place
+    ($CC_CONTINUE_INPLACE): the topmost ancestor of this hook started with that variable. Linux only."""
+    req = os.environ.get("CC_CONTINUE_INPLACE")
+    if not req:
+        return None
+    found, pid = None, os.getppid()
+    for _ in range(20):
+        if pid <= 1:
+            break
+        if _is_session(pid, req):
+            found = pid
+        try:
+            with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+                pid = int(f.read().rsplit(")", 1)[1].split()[1])  # comm may hold spaces and parens
+        except (OSError, ValueError, IndexError):
+            break
+    return found
+
+
+def r_inplace(ctx):
+    """End the capped session; its `claude` wrapper then takes the request (the ticket) and starts the new one there."""
+    import signal
+    pid, req = ctx["claude_pid"], ctx["inplace"]
+    time.sleep(float(os.environ.get("CC_CONTINUE_INPLACE_GRACE", "1")))  # the old session shows its stop note first
+    for sig, wait in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 3.0)):  # SIGTERM: claude restores the terminal
+        if not _is_session(pid, req):
+            break
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            break
+        deadline = time.monotonic() + wait
+        while _is_session(pid, req) and time.monotonic() < deadline:
+            time.sleep(0.1)
+    return None if _is_session(pid, req) else f"in place: the capped session's terminal (pid {pid} ended)"
 
 
 def r_custom(ctx):
@@ -258,6 +339,6 @@ def r_headless(ctx):
     return f"headless, log {log}; resume: {resume}"
 
 
-ROUTES = [("custom", r_custom), ("tmux", r_tmux), ("screen", r_screen), ("zellij", r_zellij),
+ROUTES = [("inplace", r_inplace), ("custom", r_custom), ("tmux", r_tmux), ("screen", r_screen), ("zellij", r_zellij),
           ("wezterm", r_wezterm), ("kitty", r_kitty), ("terminator", r_terminator), ("iterm", r_iterm),
           ("terminal", r_terminal), ("wt", r_wt), ("console", r_console), ("emulator", r_emulator), ("headless", r_headless)]

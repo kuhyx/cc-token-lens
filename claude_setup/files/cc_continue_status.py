@@ -23,7 +23,7 @@ def launch_state(memo: Path) -> str:
     return r.get("route", "") if r.get("route") != "failed" else "failed: " + str(r.get("detail", ""))[:200]
 
 
-def when_where(transcript: Path) -> str:
+def when_where(transcript: Path, in_place: bool = False) -> str:
     """When and where the new session opens, for the stop note."""
     try:
         import cc_continue_agents as ag
@@ -33,5 +33,7 @@ def when_where(transcript: Path) -> str:
     wait = int(float(os.environ.get("CC_CONTINUE_SUBAGENT_WAIT", "900")))
     when = (f"once the {running} background agent{'s' if running > 1 else ''} of this session hand off (they are "
             f"told to stop; at most {max(1, wait // 60)} min)" if running else "within seconds")
+    if in_place:
+        return f"{when}, in this terminal: this session ends and the new one starts in its place"
     return (f"{when}, in a terminal tab/window on the workspace you are on then; a desktop notification says where "
             "(don't start the same work by hand)")
