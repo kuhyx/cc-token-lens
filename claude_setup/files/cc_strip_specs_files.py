@@ -40,6 +40,10 @@ FILE_SPECS = {
                 + " if it fails, and the file stays tracked for further edits.",
         },
         "line_res": [
+            (re.compile(r"- By default, returns up to ([\d,]+) tokens a call, however many lines that is\. A longer file "
+                        r"comes as its first page, or as an error that says how to read it\."),
+             lambda m, ctx: f"- Returns up to {m.group(1)} tokens a call by default; a longer file comes as its first "
+             "page or an error saying how to read it."),
             (re.compile(r"- Reads up to (\d+) lines by default\."),
              lambda m, ctx: f"- Returns the first {m.group(1)} lines by default."),
         ],
