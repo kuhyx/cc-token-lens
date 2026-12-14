@@ -28,6 +28,12 @@ FILE_SPECS = {
             "Jupyter notebooks (.ipynb) as cells with outputs.":
                 "- Images (PNG, JPG, …) are shown visually; Jupyter notebooks (.ipynb) return cells "
                 "with outputs; PDFs over 10 pages require `pages`.",
+            # newer wording of the same line ("not needed up to 10 pages" = required over 10)
+            "- Reads images (PNG, JPG, …) and presents them visually. Reads PDFs via the `pages` "
+            "parameter (e.g. \"1-5\", max 20 pages/request; not needed up to 10 pages). Reads "
+            "Jupyter notebooks (.ipynb) as cells with outputs.":
+                "- Images (PNG, JPG, …) are shown visually; Jupyter notebooks (.ipynb) return cells "
+                "with outputs; PDFs over 10 pages require `pages`.",
             # a missing file giving an error is obvious; what helps is: no directories, empty is not a failure
             "- Reading a directory, a missing file, or an empty file returns an error or system "
             "reminder rather than content.":
