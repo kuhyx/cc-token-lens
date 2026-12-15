@@ -84,6 +84,14 @@ TOOL_SPECS = {
             "re-invokes you when it exits. No `&` needed. You will be notified when it exits — do not "
             "poll its output file while waiting. Foreground `sleep` is blocked; use Monitor with an "
             "until-loop to wait on a condition.": _BASH_BG,
+            # 2026-12-15 wording: a long foreground `sleep` is discouraged, not blocked
+            "- `run_in_background` runs the command detached: it keeps running across turns and "
+            "re-invokes you when it exits. No `&` needed. You will be notified when it exits — do not "
+            "poll its output file while waiting. To wait on a condition, use Monitor with an "
+            "until-loop, not a long foreground `sleep`.":
+                "- `run_in_background`: runs detached; you're notified when it exits (don't poll its "
+                "output). No `&` needed. To wait on a condition: Monitor with an until-loop, not a long "
+                "foreground `sleep`.",
         },
         "line_res": [
             (re.compile(r"- `timeout` is in milliseconds: default (\d+), max (\d+) for a foreground command\."),
