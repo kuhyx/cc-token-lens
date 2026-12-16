@@ -14,6 +14,11 @@ EMAIL_RE = re.compile(r"# userEmail\n.*?(?=\n# |\n\nClaude Code attached this co
 
 EMPTY_REMINDER_RE = re.compile(re.escape(REMINDER_HEAD) + r"\s*\n*Claude Code attached this context.*?</system-reminder>\n?", re.S)
 
+# `AUTO_RULES_RE`: the `## Auto mode rules` text in a user turn.
+# A `permissions.deny` list brings it back on each turn.
+# The cut keeps the `deny` rules in force. It drops just this text.
+AUTO_RULES_RE = re.compile(r"<system-reminder>\n## Auto mode rules\n.*?</system-reminder>\n?", re.S)
+
 
 # --------------------------------------------------------------------------
 # stripping (also imported by cc-token-lens: keep it a pure function)
@@ -43,7 +48,7 @@ def _strip_email(text):
 
 def strip_messages(messages, keep_email=KEEP_EMAIL, tool_names=None):
     """(new_messages, stats); input unchanged. tool_names: the request's tools (see strip_lists)."""
-    stats = {"env": 0, "email": 0, "hooks": 0, "lists": 0}
+    stats = {"env": 0, "email": 0, "hooks": 0, "lists": 0, "auto_rules": 0}
     out = []
     for m in messages:
         if _is_env(m):
@@ -52,6 +57,22 @@ def strip_messages(messages, keep_email=KEEP_EMAIL, tool_names=None):
         if (m := strip_context_message(m, stats, tool_names)) is None:  # the cut emptied it: an empty text block is a 400
             continue
         c = m.get("content")
+        if m.get("role") == "user" and isinstance(c, list):
+            nc = []
+            for b in c:
+                if isinstance(b, dict) and b.get("type") == "text" and "## Auto mode rules\n" in b.get("text", ""):
+                    t, k = AUTO_RULES_RE.subn("", b["text"])
+                    stats["auto_rules"] += k
+                    if k and not t.strip():
+                        if "cache_control" in b and nc and isinstance(nc[-1], dict) and "cache_control" not in nc[-1]:
+                            nc[-1] = {**nc[-1], "cache_control": b["cache_control"]}
+                        continue
+                    b = {**b, "text": t}
+                nc.append(b)
+            if not nc:
+                continue
+            c = nc
+            m = {**m, "content": c}
         if not keep_email and isinstance(c, list):
             nc = []
             for b in c:
