@@ -49,6 +49,19 @@ def user_text(rec: dict) -> str:
     return re.sub(r"<system-reminder>.*?</system-reminder>", "", content, flags=re.S).strip()
 
 
+def queued_text(rec: dict) -> str:
+    """The text of a message he sent while the session worked (an attachment, not a user record)."""
+    att = rec.get("attachment") or {}
+    if rec.get("isSidechain") or att.get("type") != "queued_command":
+        return ""
+    content = att.get("prompt")
+    if isinstance(content, list):
+        content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    if not isinstance(content, str) or any(m in content[:300] for m in NOISE + ("<task-notification>",)):
+        return ""
+    return re.sub(r"<system-reminder>.*?</system-reminder>", "", content, flags=re.S).strip()
+
+
 def action_line(block: dict) -> str:
     name, inp = block.get("name", "?"), block.get("input") or {}
     if name in ("Edit", "Write", "Read", "NotebookEdit", "MultiEdit"):

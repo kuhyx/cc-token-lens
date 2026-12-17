@@ -39,12 +39,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # cc_continue_transcript.py
 from cc_continue_chain import (IMPLEMENT_RE, SECTION_PROMPTS, chain_depth, full_asks, inherited_prompts,  # noqa: E402,F401
                                inherited_text, split_inherited, tidy)
+from cc_asks import handoff_asks  # noqa: E402
 from cc_continue_fit import MAX_BYTES, SCALES, fits, squeeze, thin  # noqa: E402,F401
 from cc_continue_files import (HANDOFF_DIR, MAX_FILES, SECTION_FILES, asks_doc, asks_file, epoch, listed,  # noqa: E402,F401
                                paths_in, result_text, written)
 from cc_continue_notes import (MAX_NOTES, SECTION_NOTES, locked, notes_file, notes_text, on_notes, renoted,  # noqa: E402,F401
                                save_notes, young)
-from cc_continue_transcript import MAX_CMD, NOISE, WRITE_RE, action_line, clip, records, user_text  # noqa: E402,F401
+from cc_continue_transcript import (MAX_CMD, NOISE, WRITE_RE, action_line, clip, queued_text, records,  # noqa: E402,F401
+                                    user_text)
 
 MAX_PROMPT = 12_000      # one pasted prompt can be long; it IS the spec
 MAX_NARRATION = 8_000    # total chars of assistant text kept (newest wins); re-read on every request
@@ -78,7 +80,7 @@ def compose(transcript: Path, cwd: Path, extra_prompt: str = "", directory: Path
     if saved and on_notes(parts["pending"], notes):
         parts["pending"] = None
     shown = [f for f in parts["files"] if not f.startswith(f"{notes} (")]  # the notes lead the handoff already
-    parts.update(asks_path=where, ranges=ranges, notes=notes_text(notes), files=shown)
+    parts.update(asks_path=where, ranges=ranges, notes=notes_text(notes), files=shown, asks_open=handoff_asks(transcript, cwd))
     repo = git_state(cwd)
     for scale in SCALES:
         text = render(parts, transcript, cwd, repo, scale)
@@ -122,6 +124,11 @@ def collect(transcript: Path, extra_prompt: str, interrupted: dict | None = None
                         answered.add(b.get("tool_use_id", ""))
                         if b.get("tool_use_id") in writers:
                             touched += paths_in(result_text(b.get("content"))[:4000])
+        elif rec.get("type") == "attachment" and (rec.get("attachment") or {}).get("type") == "queued_command":
+            text = queued_text(rec)  # typed while the session worked (request (I), cs2-guard 2026-12-17, was lost)
+            if text:
+                prompts.append(tidy(text))
+                narration.append(f"**USER (sent mid-turn):** {clip(text, 300)}")
         elif rec.get("type") == "assistant" and isinstance(msg.get("content"), list):
             model = msg.get("model") or model
             for block in msg["content"]:
@@ -176,6 +183,8 @@ def render(parts: dict, transcript: Path, cwd: Path, repo: str, scale: float) ->
            ""]
     if parts.get("notes"):
         out += [SECTION_NOTES, "", parts["notes"], ""]
+    if parts.get("asks_open"):
+        out += [parts["asks_open"], ""]
     out += [SECTION_PROMPTS, ""]
     if parts["sources"]:
         out += [parts["sources"], ""]

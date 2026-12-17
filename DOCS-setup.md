@@ -125,6 +125,10 @@ Else the model keeps what the next session needs in `~/.claude/handoff/auto-<ses
 Those notes hold the facts and counts it found.
 They hold what it chose and what it wrote.
 They also hold the work that still waits.
+The handoff keeps the messages you send while the model works, too.
+Each of your prompts also goes to `.claude/asks.md` in the repo, which git ignores (`cc_asks.py`).
+A prompt stays there till the model marks it done with `cc_asks.py done <id>`.
+The handoff lists the ones still open; `CC_ASKS=0` turns the file off.
 At the cap, the hook takes three steps.
 
 1. The hook writes `~/.claude/handoff/auto-<session>.md` from just the log, with no model call.
