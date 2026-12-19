@@ -12,8 +12,14 @@ terminal was simply gone, and resuming the old one of a handoff chain looked stu
                       `claude --resume <newest session of its handoff chain>` in its cwd, once; a session that
                       was mid-turn gets a note telling it to carry on
 
-Never for the board's own sessions (TODOIMPL_* env, a run dir under ~/.cache/todoImplementer, its tmux socket) nor
-headless ones (-p, sdk entrypoints). CC_REVIVE=0 turns it off. Any error exits 0: a hook must never wedge a session.
+His interactive `claude` runs in a pane of the board's tmux (`tmux -L todoimpl`, session `ti-s-*`; the zsh wrapper
+~/.oh-my-zsh/custom/claude-tty-fix.zsh), so closing its window only detaches: no SessionEnd, the record stays, and
+the session comes back after a reboot too. The resumed one goes through the same wrapper, so it is in tmux again.
+A session he marked Done on the board (~/.claude/session-status.json) is not revived.
+
+Never for a board card's own session (TODOIMPL_* env, a run dir under ~/.cache/todoImplementer: the board resumes
+those itself, todoimpl/term/revive.py) nor headless ones (-p, sdk entrypoints). CC_REVIVE=0 turns it off. Any
+error exits 0: a hook must never wedge a session.
 """
 from __future__ import annotations
 
@@ -32,6 +38,7 @@ HOME = Path.home()
 STATE = HOME / ".claude" / "cache" / "cc-revive"
 BOARD_ROOT = HOME / ".cache" / "todoImplementer"
 NOTE = "The PC restarted while you were working (reboot or power cut). Carry on from where you stopped."
+TMUX_SOCKET = "todoimpl"  # the board's tmux (todoimpl/term/host.py SOCKET)
 MAX_AGE = 14 * 86400  # a record older than this (a long-off PC) is not revived
 
 
@@ -53,7 +60,7 @@ def manual(event: dict, env: dict) -> bool:
     """A session he started by hand in a terminal (not the board's, not headless)."""
     if env.get("CC_REVIVE") == "0" or any(k.startswith("TODOIMPL_") for k in env):
         return False
-    if env.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli" or "todoimpl" in env.get("TMUX", ""):
+    if env.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli":
         return False
     cwd = Path(event.get("cwd") or "/")
     if cwd == BOARD_ROOT or BOARD_ROOT in cwd.parents:
@@ -62,13 +69,19 @@ def manual(event: dict, env: dict) -> bool:
     return not ({"-p", "--print"} & set(args))
 
 
+def hosted(env: dict) -> bool:
+    """The board started it in its tmux (Send to a quit session: `ti-s-<id8>`), not his terminal or the wrapper."""
+    return f"/{TMUX_SOCKET}," in env.get("TMUX", "") and env.get("CC_TMUX_WRAPPED") != "1"
+
+
 def on_start(event: dict, env: dict) -> None:
     sid = event.get("session_id") or ""
     if not sid or not manual(event, env):
         return
     STATE.mkdir(parents=True, exist_ok=True)
     rec = {"session_id": sid, "cwd": event.get("cwd") or str(HOME), "boot_id": boot_id(),
-           "pid": env.get("CLAUDE_PID", ""), "transcript": event.get("transcript_path") or "", "time": time.time()}
+           "pid": env.get("CLAUDE_PID", ""), "transcript": event.get("transcript_path") or "", "time": time.time(),
+           "hosted": hosted(env)}
     tmp = STATE / f".{sid}.tmp"
     tmp.write_text(json.dumps(rec), encoding="utf-8")
     os.replace(tmp, STATE / f"{sid}.json")
@@ -97,6 +110,15 @@ def was_busy(rec: dict) -> bool:
     return d.get("sessionId") == rec["session_id"] and d.get("status") == "busy"
 
 
+def marked_done(sid: str) -> bool:
+    """He closed it on the board (Done): ~/.claude/session-status.json, todoimpl/sessions/termsession.done."""
+    try:
+        marks = json.loads((HOME / ".claude" / "session-status.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(marks, dict) and isinstance(marks.get(sid), dict) and marks[sid].get("mark") == "done"
+
+
 def newest(rec: dict) -> tuple[str, str]:
     """(session id, cwd) to resume: the newest session of its handoff chain, else itself."""
     try:
@@ -107,14 +129,34 @@ def newest(rec: dict) -> tuple[str, str]:
     return found or (rec["session_id"], rec.get("cwd") or str(HOME))
 
 
-def command(sid: str, cwd: str, note: str) -> list[str]:
+def detached(sid: str, cwd: str, line: str) -> list[str]:
+    """A board-hosted session comes back where it was: `ti-s-<id8>` in the board's tmux (termsession.key)."""
+    name = f"ti-s-{sid[:8]}"
+    run = f"zsh -ic {shlex.quote(line)}"
+    if shutil.which("systemd-run"):  # his app.slice, not the tmux unit's capped todoimpl.slice
+        run = f"systemd-run --user --scope --quiet --collect --slice=app.slice -- {run}"
+    return ["tmux", "-L", TMUX_SOCKET, "new-session", "-d", "-s", name, "-x", "200", "-y", "50", "-c", cwd, run]
+
+
+def command(sid: str, cwd: str, note: str, in_tmux: bool = False) -> list[str]:
     line = f"claude --resume {shlex.quote(sid)}" + (f" {shlex.quote(note)}" if note else "")
+    if in_tmux:
+        return detached(sid, cwd, line)
     shell = f"cd {shlex.quote(cwd)} 2>/dev/null; {line}; exec zsh -i"
     term = os.environ.get("CC_REVIVE_TERMINAL") or ("terminator" if shutil.which("terminator") else "")
     if not term:
         return []
     return [term, f"--working-directory={cwd}", "-x", "zsh", "-lic", shell] if term == "terminator" \
         else [term, "-e", "zsh", "-lic", shell]
+
+
+def server_up() -> None:
+    """The board's tmux runs from its own unit (todoimpl-tmux.service: its config); start it, never tmux itself."""
+    try:
+        subprocess.run(["systemctl", "--user", "start", "todoimpl-tmux.service"], capture_output=True, timeout=15,
+                       check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def boot(dry_run: bool = False) -> list[list[str]]:
@@ -133,14 +175,20 @@ def boot(dry_run: bool = False) -> list[list[str]]:
         if now - float(rec.get("time") or 0) > MAX_AGE:
             continue
         sid, cwd = newest(rec)
-        if sid in done or not (Path(cwd).is_dir() or not cwd):
-            continue
+        if sid in done or marked_done(sid) or marked_done(rec["session_id"]) or (cwd and not Path(cwd).is_dir()):
+            continue  # one chain once; closed on the board; its folder is gone (--resume finds it only there)
         done.add(sid)
-        cmd = command(sid, cwd if Path(cwd).is_dir() else str(HOME), NOTE if was_busy(rec) else "")
+        cmd = command(sid, cwd if Path(cwd).is_dir() else str(HOME), NOTE if was_busy(rec) else "",
+                      in_tmux=bool(rec.get("hosted")))
         if not cmd:
             continue
         opened.append(cmd)
-        if not dry_run:
+        if dry_run:
+            continue
+        if rec.get("hosted"):
+            server_up()
+            subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False)
+        else:
             subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
     return opened

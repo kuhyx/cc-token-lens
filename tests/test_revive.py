@@ -78,5 +78,32 @@ class Revive(unittest.TestCase):
         self.assertIn("restarted", cmd[-1])
 
 
+    def test_a_session_in_the_boards_tmux_is_recorded_and_comes_back_there(self):
+        tmux = "/tmp/tmux-1000/todoimpl,123,4"
+        self.start("hostedsession", env={"TMUX": tmux})  # the board resumed it: ti-s-<id8>
+        self.start("wrapped", env={"TMUX": tmux, "CC_TMUX_WRAPPED": "1"})  # his wrapper: a window detached
+        with mock.patch.object(rv, "boot_id", lambda: "next-boot"):
+            cmds = {c[0]: c for c in rv.boot(dry_run=True)}
+        self.assertEqual(cmds["tmux"][:7], ["tmux", "-L", "todoimpl", "new-session", "-d", "-s", "ti-s-hostedse"])
+        self.assertIn(str(self.work), cmds["tmux"])
+        self.assertIn("claude --resume hostedsession", cmds["tmux"][-1])
+        self.assertIn("claude --resume wrapped", cmds["xterm"][-1])  # a window again; the wrapper puts it in tmux
+
+    def test_a_session_he_marked_done_on_the_board_stays_closed(self):
+        self.start("a")
+        self.start("b")
+        Path(self.home, ".claude").mkdir(exist_ok=True)
+        Path(self.home, ".claude", "session-status.json").write_text(json.dumps({"a": {"mark": "done", "at": 1}}))
+        with mock.patch.object(rv, "boot_id", lambda: "next-boot"):
+            cmds = rv.boot(dry_run=True)
+        self.assertEqual(len(cmds), 1)
+        self.assertIn("--resume b", cmds[0][-1])
+
+    def test_a_session_whose_folder_is_gone_is_skipped(self):
+        self.start("a", cwd=Path(self.home, "gone"))
+        with mock.patch.object(rv, "boot_id", lambda: "next-boot"):
+            self.assertEqual(rv.boot(dry_run=True), [])
+
+
 if __name__ == "__main__":
     unittest.main()
