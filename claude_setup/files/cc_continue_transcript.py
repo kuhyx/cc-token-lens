@@ -80,8 +80,9 @@ def action_line(block: dict) -> str:
     return f"{name} {json.dumps(inp)[:160]}"
 
 
-def work_dir(transcript: Path, current: str) -> Path:
-    """Where the next session starts: the newest working directory of this session outside the handoff dir.
+def work_dir(transcript: Path, current: str, _depth: int = 0, _before: str = "") -> Path:
+    """Where the next session starts: the newest working directory of this session outside the handoff dir;
+    if it never left the handoff dir, that of the session before it in the chain (records before its handoff).
 
     2026-12-18: a session cd'd into ~/.claude/handoff to write its notes just before the cap; the next session
     started there (the hook event's cwd is the last Bash cd), not in ~/src/mkidn-granty where the work was, and
@@ -105,7 +106,30 @@ def work_dir(transcript: Path, current: str) -> Path:
             rec = json.loads(raw)
         except ValueError:
             continue
-        d = rec.get("cwd") if isinstance(rec, dict) and not rec.get("isSidechain") else None
+        if not isinstance(rec, dict) or rec.get("isSidechain") or (_before and str(rec.get("timestamp") or "") > _before):
+            continue
+        d = rec.get("cwd")
         if isinstance(d, str) and d and outside(d):
             return Path(d)
+    earlier = _depth < 20 and _predecessor(transcript)
+    if earlier:
+        found = work_dir(earlier[0], "", _depth + 1, earlier[1])
+        if found != Path.home() or not current:
+            return found
     return Path(current) if current else Path.home()
+
+
+def _predecessor(transcript: Path):
+    """(previous transcript, its handoff's time as an ISO UTC string) if this session started from a handoff."""
+    import datetime
+    try:
+        first = next((user_text(r) for r in records(transcript) if user_text(r)), "")
+        m = re.match(r"^Implement (.*[\\/]handoff[\\/][^\\/]+\.md)\s*$", first.strip())
+        if not m:
+            return None
+        handoff = Path(m.group(1)).expanduser()
+        old = re.search(r"Previous transcript.*?`([^`]+)`", handoff.read_text(encoding="utf-8"))
+        when = datetime.datetime.fromtimestamp(handoff.stat().st_mtime, datetime.timezone.utc)
+    except (OSError, StopIteration):
+        return None
+    return (Path(old.group(1)), when.strftime("%Y-%m-%dT%H:%M:%S.999Z")) if old else None

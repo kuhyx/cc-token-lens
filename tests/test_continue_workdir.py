@@ -49,6 +49,19 @@ class WorkDir(unittest.TestCase):
         self.write(self.handoffs)
         self.assertEqual(tr.work_dir(self.tr, self.handoffs), Path(self.handoffs))
 
+    def test_a_session_that_never_left_the_handoff_dir_takes_its_predecessors(self):
+        old = Path(self.home, "old.jsonl")
+        with old.open("w", encoding="utf-8") as f:  # the work dir, then (after its handoff) a later resume elsewhere
+            f.write(json.dumps({"type": "user", "cwd": self.work, "timestamp": "2026-12-18T10:00:00.000Z"}) + "\n")
+            f.write(json.dumps({"type": "user", "cwd": self.home, "timestamp": "2099-01-01T00:00:00.000Z"}) + "\n")
+        handoff = Path(self.handoffs, "auto-old.md")
+        handoff.write_text(f"Previous transcript (grep it): `{old}`\n", encoding="utf-8")
+        os.utime(handoff, (1797588000, 1797588000))  # 2026-12-18T10:40Z
+        with self.tr.open("w", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "user", "cwd": self.handoffs,
+                                "message": {"role": "user", "content": f"Implement {handoff}"}}) + "\n")
+        self.assertEqual(tr.work_dir(self.tr, self.handoffs), Path(self.work))
+
     def test_no_transcript_and_no_cwd_is_home(self):
         self.assertEqual(tr.work_dir(Path(self.home, "missing.jsonl"), ""), Path.home())
 
