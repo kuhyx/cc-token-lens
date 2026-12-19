@@ -78,3 +78,34 @@ def action_line(block: dict) -> str:
     if name == "Agent" or name == "Task":
         return f"{name}: {inp.get('description', '')}"
     return f"{name} {json.dumps(inp)[:160]}"
+
+
+def work_dir(transcript: Path, current: str) -> Path:
+    """Where the next session starts: the newest working directory of this session outside the handoff dir.
+
+    2026-12-18: a session cd'd into ~/.claude/handoff to write its notes just before the cap; the next session
+    started there (the hook event's cwd is the last Bash cd), not in ~/src/mkidn-granty where the work was, and
+    handed the same wrong directory on to the one after it."""
+    handoffs = Path.home() / ".claude" / "handoff"
+
+    def outside(d: str) -> bool:
+        p = Path(d)
+        return p != handoffs and handoffs not in p.parents and p.is_dir()
+
+    if current and outside(current):
+        return Path(current)
+    try:
+        with transcript.open("rb") as fh:
+            fh.seek(max(0, transcript.stat().st_size - 2_000_000))
+            lines = fh.read().splitlines()
+    except OSError:
+        lines = []
+    for raw in reversed(lines):
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        d = rec.get("cwd") if isinstance(rec, dict) and not rec.get("isSidechain") else None
+        if isinstance(d, str) and d and outside(d):
+            return Path(d)
+    return Path(current) if current else Path.home()

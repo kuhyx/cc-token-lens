@@ -136,10 +136,11 @@ def cap_agents(transcript: Path) -> None:
 
 def auto_continue(event: dict, transcript: Path, model: str) -> str:
     """Write the handoff and start the continuation; returns the user-facing note."""
+    from cc_continue_transcript import work_dir
+    cwd = work_dir(transcript, event.get("cwd") or "")  # not the handoff dir a last cd went to
     headless = os.environ.get("CC_CONTINUE_HANDOFF_DIR")
     if headless:  # a headless runner (the release pipeline) continues the work itself: no terminal tab
         import cc_continue_handoff as handoff
-        cwd = Path(event.get("cwd") or Path.home())
         cap_agents(transcript)
         path = handoff.write(transcript, cwd, event.get("prompt") or "", Path(headless), stopped_call(event))
         return f"handoff: {path}"
@@ -161,12 +162,11 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
         if not state.startswith("failed"):
             call = stopped_call(event)
             if handoff.on_notes(call, handoff.notes_file(transcript)):  # a parallel call wrote the handoff already:
-                handoff.write(transcript, Path(event.get("cwd") or Path.home()), "", None, call)  # this update joins it
+                handoff.write(transcript, cwd, "", None, call)  # this update joins it
             return status.already_note(target, state)
         # the last launch failed: release and retry once more below
         for p in memo.iterdir():
             p.unlink()
-    cwd = Path(event.get("cwd") or Path.home())
     cap_agents(transcript)
     path = handoff.write(transcript, cwd, event.get("prompt") or "", None, stopped_call(event))
     cmd = [sys.executable, str(HERE / "cc_continue_launch.py"), str(path), str(cwd), "--transcript", str(transcript)]
