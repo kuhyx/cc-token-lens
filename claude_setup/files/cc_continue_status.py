@@ -23,6 +23,83 @@ def launch_state(memo: Path) -> str:
     return r.get("route", "") if r.get("route") != "failed" else "failed: " + str(r.get("detail", ""))[:200]
 
 
+def _first_prompt(path: Path) -> tuple[str, str]:
+    """(first main-thread user text, its cwd) of a transcript; the prompt sits in its first few lines."""
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for i, line in enumerate(fh):
+                if i > 40:
+                    break
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict) or rec.get("type") != "user" or rec.get("isSidechain"):
+                    continue
+                content = (rec.get("message") or {}).get("content")
+                if isinstance(content, list):
+                    content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+                return (content if isinstance(content, str) else "").strip(), str(rec.get("cwd") or "")
+    except OSError:
+        pass
+    return "", ""
+
+
+def successor(handoff: Path, projects: Path | None = None) -> tuple[str, str] | None:
+    """(session id, cwd) of the newest session in the chain started from `handoff`, None if none started yet.
+
+    2026-12-19: the in-place session ran and handed off again, but kuhy resumed the old capped session after a
+    reboot; every prompt there said only "already continuing ... (waiting for 8 background agents)", the stale
+    last launcher line, so it looked stuck. Now the note names the session the work went on in."""
+    projects = projects or Path.home() / ".claude" / "projects"
+    found, seen = None, set()
+    while handoff not in seen and len(seen) < 100:
+        seen.add(handoff)
+        try:
+            since = handoff.stat().st_mtime - 5
+            files = list(projects.glob("*/*.jsonl"))
+        except OSError:
+            break
+        want = f"Implement {handoff}"
+        nxt = None
+        for p in files:
+            try:
+                if p.stat().st_mtime < since:
+                    continue
+            except OSError:
+                continue
+            text, cwd = _first_prompt(p)
+            if text == want:
+                nxt = (p.stem, cwd)
+                break
+        if not nxt:
+            break
+        found = nxt
+        handoff = handoff.parent / f"auto-{nxt[0]}.md"  # did that one hand off too?
+    return found
+
+
+def continued_in(handoff: Path) -> str:
+    """Where the work went on, for a prompt typed into a capped session; '' if no successor is found."""
+    try:
+        found = successor(handoff)
+    except Exception:  # a hint only
+        return ""
+    if not found:
+        return ""
+    sid, cwd = found
+    where = f"cd {cwd} && " if cwd else ""
+    return f"the work continued in session {sid}; to open it: {where}claude --resume {sid}"
+
+
+def already_note(handoff: Path, state: str) -> str:
+    """The gate's note for a prompt typed into a session that already handed off."""
+    moved = continued_in(handoff)
+    if moved:
+        return f"already continued; {moved} (handoff: {handoff})"
+    return f"already continuing in a new session ({state or 'starting'}): {handoff}"
+
+
 def when_where(transcript: Path, in_place: bool = False) -> str:
     """When and where the new session opens, for the stop note."""
     try:

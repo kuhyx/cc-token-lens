@@ -162,7 +162,7 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
             call = stopped_call(event)
             if handoff.on_notes(call, handoff.notes_file(transcript)):  # a parallel call wrote the handoff already:
                 handoff.write(transcript, Path(event.get("cwd") or Path.home()), "", None, call)  # this update joins it
-            return f"already continuing in a new session ({state or 'starting'}): {target}"
+            return status.already_note(target, state)
         # the last launch failed: release and retry once more below
         for p in memo.iterdir():
             p.unlink()
