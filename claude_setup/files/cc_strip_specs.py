@@ -27,6 +27,11 @@ _BASH_BG = ("- `run_in_background`: runs detached; you're notified when it exits
             "background an until-loop.")
 
 
+_BASH_BG_MONITOR = ("- `run_in_background`: runs detached; you're notified when it exits (don't poll its "
+                    "output). No `&` needed. To wait on a condition: Monitor with an until-loop, not a "
+                    "long foreground `sleep`.")
+
+
 _BASH_BG_CUT = ("A `timeout` above the max is cut to it: if a command needs longer, say so first or "
                 "split it into steps (only BASH_MAX_TIMEOUT_MS in Claude Code's settings raises the max).")
 
@@ -89,9 +94,7 @@ TOOL_SPECS = {
             "re-invokes you when it exits. No `&` needed. You will be notified when it exits — do not "
             "poll its output file while waiting. To wait on a condition, use Monitor with an "
             "until-loop, not a long foreground `sleep`.":
-                "- `run_in_background`: runs detached; you're notified when it exits (don't poll its "
-                "output). No `&` needed. To wait on a condition: Monitor with an until-loop, not a long "
-                "foreground `sleep`.",
+                _BASH_BG_MONITOR,
         },
         "line_res": [
             (re.compile(r"- `timeout` is in milliseconds: default (\d+), max (\d+) for a foreground command\."),
@@ -104,6 +107,15 @@ TOOL_SPECS = {
                         r"and you are re-invoked\. No `&` needed\. Foreground `sleep` is blocked; use "
                         r"Monitor with an until-loop to wait on a condition\."),
              lambda m, ctx: _BASH_BG),
+            # `claude -p`, 2026-12-15 wording (long foreground `sleep` discouraged, not blocked)
+            (re.compile(r"- `run_in_background` runs the command detached: it keeps running across turns "
+                        r"and re-invokes you when it exits\. With it, `timeout` is how long the command "
+                        r"may run in the background \(default (\d+), max (\d+)\); at that limit it is stopped "
+                        r"and you are re-invoked\. No `&` needed\. To wait on a condition, use Monitor "
+                        r"with an until-loop, not a long foreground `sleep`\."),
+             lambda m, ctx: _BASH_BG_MONITOR.replace(
+                 " No `&`", f" Background `timeout`: default {m.group(1)}, max {m.group(2)}, then "
+                 "it's stopped and you're notified. No `&`")),
         ],
         "params": {
             "command": {"The command to execute": "Command to run"},
