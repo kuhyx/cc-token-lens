@@ -150,6 +150,21 @@ class TakeOver(unittest.TestCase):
                 pass
             os.waitpid(pid, 0)
 
+    @unittest.skipUnless(shutil.which("tmux"), "needs tmux")
+    def test_a_tmux_panes_own_shell_is_not_taken_over(self):
+        """tmux resumes a pane process that stops, so the shell would eat the new session's keys."""
+        tmux = ["tmux", "-L", f"cc-test-{os.getpid()}", "-f", "/dev/null"]
+        cmd = f"'{self.claude}' first; echo SHELL-RESUMED; sleep 30"
+        subprocess.run([*tmux, "new-session", "-d", cmd], env=self.env, check=True, timeout=20)
+        try:
+            first = self.lines(1)[0]
+            r = subprocess.run([sys.executable, tc.LAUNCH, self.handoff, self.work, "--claude-pid",
+                                str(first["pid"])], env=self.env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1])["route"], "headless")
+            os.kill(first["pid"], 0)  # the capped session was left alone
+        finally:
+            subprocess.run([*tmux, "kill-server"], env=self.env, check=False, timeout=20)
+
     def test_a_process_with_no_terminal_is_not_taken_over(self):
         other = subprocess.Popen(["sleep", "30"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         try:

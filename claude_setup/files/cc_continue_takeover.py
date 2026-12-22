@@ -45,6 +45,15 @@ def stat(pid: int) -> tuple[str, int, int, int] | None:
         return None
 
 
+def comm(pid: int) -> str:
+    """The process name ("tmux: server"), or ''."""
+    try:
+        with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def remember(pid: int) -> None:
     """Note the capped claude's start time now, while it surely is that claude: a reused pid is never signalled."""
     st = stat(pid)
@@ -59,7 +68,9 @@ def alive(pid: int, start: int) -> bool:
 
 def plan(pid: int) -> dict | None:
     """What a takeover needs, or None when it does not apply: claude on a terminal, started by a process
-    (its shell) on the same terminal."""
+    (its shell) on the same terminal. Not a tmux pane's own process: tmux resumes it the moment it stops, so it
+    would read the terminal beside the new session and eat its keys (2026-12-22: pasted prompts whose Enter never
+    came). Route tmux opens a window instead."""
     start = _started.get(pid)
     st = stat(pid)
     if not st or st[3] != start or st[0] in "ZX" or not st[2]:
@@ -73,7 +84,7 @@ def plan(pid: int) -> dict | None:
     except OSError:
         return None
     sh = stat(st[1])
-    if st[1] <= 1 or not sh or sh[2] != st[2]:
+    if st[1] <= 1 or not sh or sh[2] != st[2] or comm(sh[1]).startswith("tmux"):
         return None
     return {"pid": pid, "start": start, "tty": tty, "shell": st[1], "shell_start": sh[3], "debug_dir": debug_dir(pid),
             "env": {k.decode(errors="replace"): v.decode(errors="replace") for k, v in env.items()}}
