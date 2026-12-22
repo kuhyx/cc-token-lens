@@ -10,7 +10,7 @@ The file [README.md](README.md) shows how you install and run the tool.
 `cc_strip_proxy` runs a `TLS` proxy on `127.0.0.1:47823`.
 It takes each request on its way from Claude Code to `api.anthropic.com`.
 It cuts the `# Environment` block and your `userEmail`, and drops the `EndConversation` tool.
-It sends short text for the `Bash`, `Read`, and `Edit` tools.
+It sends short text for the `Bash`, `Read`, `Edit`, `Write`, and `ToolSearch` tools.
 The `claude` wrapper puts a mark on each session that it starts.
 In those sessions, the proxy defers 7 tools with `defer_loading`.
 It defers `Agent`, `AskUserQuestion`, `ListAgents`, `ReportFindings`, `ScheduleWakeup`, `Skill`, and `Workflow`.

@@ -1,4 +1,4 @@
-"""cc_strip_proxy: TOOL_SPECS for the file tools (Read, Edit), plus the DROP/KEEP markers.
+"""cc_strip_proxy: TOOL_SPECS for Read, Edit, Write and ToolSearch, plus the DROP/KEEP markers.
 Format: see cc_strip_specs.py, which merges these into TOOL_SPECS."""
 
 import re
@@ -102,6 +102,54 @@ FILE_SPECS = {
             },
             # covered by the description line; "default": false stays in the schema
             "replace_all": {"Replace all occurrences of old_string (default false)": DROP},
+        },
+    },
+    "Write": {
+        "lines": {
+            "Writes a file to the local filesystem, overwriting if one exists.":
+                "Writes a file, overwriting an existing one.",
+            "When to use: creating a new file, or fully replacing one you've already Read. Overwriting an "
+            "existing file you haven't Read will fail. For partial changes, use Edit instead.":
+                "For new files and full rewrites (Read an existing file first, or it fails); for partial "
+                "changes use Edit.",
+        },
+        "params": {
+            "file_path": {
+                "The absolute path to the file to write (must be absolute, not relative)":
+                    "Absolute path to the file.",
+            },
+            "content": {"The content to write to the file": DROP},  # the name says it
+        },
+    },
+    "ToolSearch": {
+        "lines": {
+            "Fetches full schema definitions for deferred tools so they can be called.":
+                "Loads the full schemas of deferred tools (known only by name until then), so they can be called.",
+            # folded into the first line
+            "Deferred tools appear by name in a message from the system. Until fetched, only the name is known — "
+            "there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it "
+            "against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside "
+            "a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool "
+            "defined at the top of the prompt.": "",
+            # the result shows its own format
+            "Result format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", "
+            "\"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool "
+            "list at the top of this prompt.": "",
+            "Query forms:": KEEP,
+            "- \"select:Read,Edit,Grep\" — fetch these exact tools by name":
+                "- \"select:Read,Edit\": these exact tools",
+            "- \"notebook jupyter\" — keyword search, up to max_results best matches":
+                "- \"notebook jupyter\": keywords, up to `max_results` best matches",
+            "- \"+slack send\" — require \"slack\" in the name, rank by remaining terms":
+                "- \"+slack send\": \"slack\" must be in the name, the rest ranks",
+        },
+        "params": {
+            # the query forms are in the description; "default": 5 stays in the schema
+            "query": {
+                "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to "
+                "search.": DROP,
+            },
+            "max_results": {"Maximum number of results to return (default: 5)": DROP},
         },
     },
 }

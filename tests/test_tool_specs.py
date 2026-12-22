@@ -1,0 +1,50 @@
+"""cc_strip_proxy: Write and ToolSearch, as Claude Code 2.1.356 sends them, get their short wording."""
+import json
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from helpers import FILES  # noqa: E402
+
+sys.path.insert(0, FILES)
+from cc_strip_rules import strip_tools  # noqa: E402
+
+DATA = os.path.join(os.path.dirname(__file__), "data", "tools-2.1.356.json")
+
+
+class ToolSpecs(unittest.TestCase):
+    def setUp(self):
+        with open(DATA, encoding="utf-8") as fh:
+            self.orig = json.load(fh)
+        self.unmatched = []
+        out, _stats = strip_tools(list(self.orig.values()), self.unmatched)
+        self.out = {t["name"]: t for t in out}
+
+    def test_every_piece_is_known(self):
+        self.assertEqual(self.unmatched, [])
+
+    def test_parameters_stay(self):
+        for name, t in self.orig.items():
+            old, new = t["input_schema"], self.out[name]["input_schema"]
+            self.assertEqual(list(old["properties"]), list(new["properties"]))
+            self.assertEqual(old["required"], new["required"])
+        self.assertEqual(self.out["ToolSearch"]["input_schema"]["properties"]["max_results"]["default"], 5)
+
+    def test_facts_stay(self):
+        for fact in ("select:Read,Edit", "max_results", "+slack send", "deferred"):
+            self.assertIn(fact, self.out["ToolSearch"]["description"])
+        for fact in ("overwriting", "Read an existing file first", "use Edit"):
+            self.assertIn(fact, self.out["Write"]["description"])
+
+    def test_shorter(self):
+        for name, t in self.orig.items():
+            self.assertLess(len(json.dumps(self.out[name])), 0.7 * len(json.dumps(t)), name)
+
+    def test_new_line_is_sent_verbatim(self):
+        t = dict(self.orig["Write"], description=self.orig["Write"]["description"] + "\nA new rule.")
+        self.assertIn("A new rule.", strip_tools([t])[0][0]["description"])
+
+
+if __name__ == "__main__":
+    unittest.main()
