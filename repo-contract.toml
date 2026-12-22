@@ -1,0 +1,11 @@
+# [site_app]: the browser version served at kuhy.duckdns.org/apps
+# (rules: ~/src/utils/site_app/CLAUDE.md).
+
+[site_app]
+name = "cc-token-lens"
+title = "Token Lens"
+summary = "Open your Claude Code session logs and see what each API request held, part by part, in tokens."
+kind = "tool"
+build = "scripts/build_site_app.sh"
+dist = "build/site"
+limits = "Reads session logs you pick; no live dry run and no lean-setup install or proxy. Nothing is uploaded."

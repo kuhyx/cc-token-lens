@@ -5,3 +5,4 @@ web/dist/
 web/.astro/
 .backup-before-exact-count/
 .claude/
+build/
