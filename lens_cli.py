@@ -116,14 +116,23 @@ def parser():
     s.add_argument("--no-service", action="store_true", help="no autostart entry; the wrapper starts the proxy")
     s.add_argument("--link", action="store_true", help="symlink the scripts to this checkout instead of copying")
     s.add_argument("-y", "--yes", action="store_true", help="do not ask")
+    b = sub.add_parser("budget", help="is a fresh session's first request within the token budget? (free check)")
+    b.add_argument("--here", action="store_true", help="with this checkout's strip code, not the installed one")
+    b.add_argument("--auto", action="store_true", help="what the timer runs: measure if due, optimize if over")
+    b.add_argument("--timer", choices=["on", "off"], help="add / remove the systemd user timer that runs --auto")
     return ap
+
+
+def cmd_budget(a):
+    import lens_budget
+    return lens_budget.main(a)
 
 
 def main(argv=None):
     a = parser().parse_args(argv)
     if a.cmd in (None, "web"):
         return cmd_web(a)
-    return {"classic": cmd_classic, "dump": cmd_dump, "setup": cmd_setup}[a.cmd](a)
+    return {"classic": cmd_classic, "dump": cmd_dump, "setup": cmd_setup, "budget": cmd_budget}[a.cmd](a)
 
 
 if __name__ == "__main__":

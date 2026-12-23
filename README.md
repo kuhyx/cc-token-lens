@@ -56,6 +56,13 @@ The setup holds 7 parts.
 
 The file [DOCS-setup.md](DOCS-setup.md) shows what each part does in full.
 
+### A new session sends 2300 tokens at most
+
+We hold each new session to this rule: interactive and `claude -p`.
+`cc-token-lens budget` counts both and checks them.
+It can also run the check all the time and cut what grew.
+The file [DOCS-setup.md](DOCS-setup.md#a-new-session-sends-2300-tokens-at-most) shows each step.
+
 ## You can install it in two ways
 
 One command sets up a new PC.
@@ -113,6 +120,10 @@ cc-token-lens --dev                 web UI through `astro dev`, reloads on sourc
 cc-token-lens --no-window           only start the server, print its URL
 cc-token-lens classic [file.jsonl]  Tk UI
 cc-token-lens dump <file.jsonl> [n] one request's breakdown, on stdout
+
+cc-token-lens budget                is a new session's first request at 2300 tokens or less?
+    --here   count with the strip code of this checkout, not the installed one
+    --timer on|off   check it all the time (Linux, systemd) and cut what grew
 
 cc-token-lens setup plan            show exactly what install would change
 cc-token-lens setup install         apply it (asks first; --yes to skip the question)

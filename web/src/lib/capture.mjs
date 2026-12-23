@@ -215,6 +215,10 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       // started from one); keep user config like CLAUDE_CODE_MAX_OUTPUT_TOKENS.
       const RUNTIME = /^CLAUDE_CODE_(SESSION_ID|CHILD_SESSION|CHILD_NOTES_DIR|MESSAGING_SOCKET|MESSAGING_TOKEN|SESSION_ATTENDED|EXECPATH|ENTRYPOINT)$/;
       for (const k of Object.keys(env)) if (RUNTIME.test(k) || k === "CLAUDECODE" || k === "CLAUDE_PID" || k === "CLAUDE_EFFORT") delete env[k];
+      // The probe is no session of the user's: no entry in asks.md (cc_asks), none to reopen after a reboot
+      // (cc_revive), and not the todoImplementer card's own session when a card's agent runs this.
+      for (const k of Object.keys(env)) if (k.startsWith("TODOIMPL_")) delete env[k];
+      Object.assign(env, { CC_ASKS: "0", CC_REVIVE: "0" });
       delete env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC; delete env.DISABLE_TELEMETRY;
       const bin = findClaude();
       // ~/.claude/settings.json `env` overrides the process environment, and it sets

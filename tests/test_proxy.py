@@ -22,6 +22,8 @@ def load(name):
     spec = importlib.util.spec_from_file_location(name, os.path.join(FILES, name + ".py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    if "cc_strip_defer" in sys.modules:  # not this machine's own list
+        sys.modules["cc_strip_defer"].AUTO_DEFER_FILE = os.devnull
     return mod
 
 

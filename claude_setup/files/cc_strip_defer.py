@@ -6,8 +6,11 @@ pass that same file (its lean_session.py, since 2026-12-01), so they are wrapper
 see the same tools as before.
 """
 
+import json
+import os
 import re
 
+from cc_strip_conf import CACHE_DIR
 from cc_strip_context import LISTS, map_system_texts
 
 WRAPPER_MARK = "cctl:wrapper"
@@ -19,6 +22,22 @@ WRAPPER_MARK = "cctl:wrapper"
 # paragraph about it in the system prompt, deferred or not.
 DEFER = frozenset({"Agent", "AskUserQuestion", "ListAgents", "ReportFindings", "ScheduleWakeup", "Skill",
                    "Workflow"})
+
+# Never deferred: the tools every session works with, and the one that loads the others.
+CORE = frozenset({"Bash", "Edit", "Read", "ToolSearch", "Write"})
+
+# More names for DEFER, written by `cc-token-lens budget --auto` (lens_budget.py) when a tool that is new in
+# Claude Code pushes the first request over the token budget. Read per request: no reload needed.
+AUTO_DEFER_FILE = os.path.join(CACHE_DIR, "auto_defer.json")
+
+
+def auto_defer():
+    try:
+        with open(AUTO_DEFER_FILE, encoding="utf-8") as f:
+            return frozenset(n for n in json.load(f) if isinstance(n, str)) - CORE
+    except (OSError, ValueError, TypeError):
+        return frozenset()
+
 
 # No longer denied in settings.json, for the wrapper's sake (profile.DENY_TOOLS). Elsewhere they stay out
 # of the deferred-tools list and deferred, so they cost nothing there either. Every tool Claude Code puts in
@@ -70,9 +89,10 @@ def defer_tools(tools, messages, wrapper):
     names = {t.get("name") for t in tools if isinstance(t, dict)}
     if "ToolSearch" not in names:  # nothing could load a deferred tool (and the API rejects defer_loading)
         return tools, messages, stats
-    hide = ((DEFER | UNLISTED) & names) if wrapper else ((DEFER | UNDENIED) & names)
-    add = sorted(DEFER & names) if wrapper else []
-    moved = {tool: [] for tool in LISTS if tool in DEFER & names}  # elsewhere collected, then dropped
+    mine = (DEFER | auto_defer()) if wrapper else DEFER
+    hide = ((mine | UNLISTED) & names) if wrapper else ((DEFER | UNDENIED) & names)
+    add = sorted(mine & names) if wrapper else []
+    moved = {tool: [] for tool in LISTS if tool in mine & names}  # elsewhere collected, then dropped
     listed = [False]
 
     def fn(text):

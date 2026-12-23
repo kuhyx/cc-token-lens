@@ -113,6 +113,41 @@ You can set the caps with `CC_GUARD_READ_BYTES`, `CC_GUARD_QUERY_BYTES`, and `CC
 It caps the context: at 150,000 tokens, the hook stops the session.
 A new session then picks up the work at no cost in tokens.
 
+## A new session sends 2300 tokens at most
+
+We hold the first request to this cap, with `hello` as the prompt.
+You get the same cap in interactive sessions and in `claude -p`.
+`cc-token-lens budget` makes a dry run of both and asks `count_tokens` for the size.
+It spends no tokens and takes some seconds.
+It gives exit code 1 if a mode sends more than 2300.
+`cc-token-lens budget --timer on` makes `systemd` run the check each 5 minutes.
+The check counts tokens when it sees a new Claude Code, proxy, or setup.
+It also counts them once each hour.
+Anthropic can change tool text on its side.
+When it finds more than 2300, it takes these steps with no help.
+
+1. It counts the tokens once more.
+2. It defers each new tool that Claude Code sends in full.
+   `ToolSearch` can still load that tool.
+   If this does not cut the count, it puts the tool back.
+3. If you still send more than 2300, a tool has more text now.
+   A model has to read that text to cut words but keep each fact.
+   So the check files a task on your `todoImplementer` board.
+   The board starts an agent on it.
+   The task shows the count per tool and the text that changed.
+
+You name the board in `~/.claude/cc-token-lens/budget-config.json`:
+
+```json
+{"board": "http://127.0.0.1:8786", "repo": "owner/name"}
+```
+
+With no board, a hook tells your next interactive session to fix it first.
+You get one task per case, not one per check.
+You get a new one if the count grows more.
+You also get one if no one fixed the case in 3 days.
+`journalctl --user -u cc-token-budget` shows each count.
+
 ## `continue` starts a new session at the context cap
 
 A `UserPromptSubmit` and `PreToolUse` hook reads the size of the context from the log.

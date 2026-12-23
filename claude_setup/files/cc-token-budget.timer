@@ -1,0 +1,10 @@
+# Written by `cc-token-lens budget --timer on` from claude_setup/files/cc-token-budget.timer.
+[Unit]
+Description=cc-token-lens: token budget check (a run with nothing changed only compares file dates)
+
+[Timer]
+OnStartupSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

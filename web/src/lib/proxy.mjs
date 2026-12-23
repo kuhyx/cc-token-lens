@@ -8,7 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const PROXY_SCRIPT = path.join(os.homedir(), ".claude/scripts/cc_strip_proxy.py");
+// CC_STRIP_SCRIPT: another copy of it (`cc-token-lens budget --here`)
+const PROXY_SCRIPT = process.env.CC_STRIP_SCRIPT || path.join(os.homedir(), ".claude/scripts/cc_strip_proxy.py");
 const SETTINGS = path.join(os.homedir(), ".claude/settings.json");
 
 const PY = `
