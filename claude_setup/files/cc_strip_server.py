@@ -227,6 +227,7 @@ class H(BaseHTTPRequestHandler):
         try:
             self._proxy()
         finally:
+            self.close_connection |= _draining.is_set()  # the client's next request goes to the new process
             with _inflight_lock:
                 _inflight[0] -= 1
 
@@ -237,6 +238,9 @@ _inflight = [0]  # requests being handled; the reloader waits for 0
 
 
 _inflight_lock = threading.Lock()
+
+
+_draining = threading.Event()  # another process took over: finish what runs here, take nothing new
 
 
 class TLSServer(ThreadingHTTPServer):

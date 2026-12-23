@@ -33,18 +33,20 @@ at 1 s), a launchd agent on macOS, a Startup-folder entry on Windows, or on dema
 cc_strip_ctl.py on start and daily (a renewed cert is loaded without a restart).
 Code is split into cc_strip_{conf,context,rules,specs,server}.py next to this file.
 Reloads itself when any of them changes: the new code must pass a self-test in a separate
-interpreter (else the old code keeps running, error logged); then, once no request is in
-flight, it re-execs in place and hands its listening socket over, so no request is cut off
-(Windows: the new process starts after the old one closes it).
+interpreter (else the old code keeps running, error logged). Under systemd a new process then takes over
+at once, while this one finishes its streams (_hand_over). Elsewhere it re-execs in place once no request
+is in flight (Windows: the new process starts after the old one closes the socket).
 Env: CC_STRIP_PORT (47823), CC_STRIP_UPSTREAM (api.anthropic.com[:port]), CC_STRIP_UPSTREAM_CAFILE
 (extra upstream CA, tests), CC_STRIP_CERT_DIR (~/.claude/cc_strip_proxy), CC_STRIP_KEEP_EMAIL=1,
 CC_STRIP_DUMP=<dir> (save bodies), CC_STRIP_HEALTHY_RESET_SECS (60, tests).
 Logs: stderr (journald under systemd), else ~/.claude/cache/cc_strip_proxy/proxy.log (pythonw).
 """
 
+import contextlib
 import hashlib
 import http.client
 import os
+import signal
 import socket
 import ssl
 import subprocess
@@ -57,7 +59,7 @@ sys.path[:0] = dict.fromkeys([os.path.dirname(os.path.abspath(__file__)), os.pat
 
 from cc_strip_conf import CACHE_DIR, CERT_DIR, PORT, UPSTREAM
 from cc_strip_rules import defer_tools, strip_messages, strip_system, strip_tools  # noqa: F401
-from cc_strip_server import H, TLSServer, _inflight, _log
+from cc_strip_server import H, TLSServer, _draining, _inflight, _log
 
 
 def _sd_notify(msg):
@@ -89,6 +91,8 @@ def _watchdog():
     started, reset, wait = time.time(), False, min(0.5, usec / 1e6 / 3)
     while True:
         time.sleep(wait)
+        if _draining.is_set():
+            return  # the new process pings now
         wait = usec / 1e6 / 3
         try:
             c = http.client.HTTPSConnection("127.0.0.1", PORT, context=ctx, timeout=5)
@@ -118,6 +122,10 @@ def _parts():
 
 
 LISTEN_FD_ENV = "CC_STRIP_LISTEN_FD"
+HANDOVER_FD_ENV = "CC_STRIP_HANDOVER_FD"
+# Start argv[2:] with the fds argv[1] and exit: the orphan becomes systemd's own child.
+SPAWN = ("import subprocess,sys;print(subprocess.Popen(sys.argv[2:],stdin=subprocess.DEVNULL,stdout=sys.stderr,"
+         "pass_fds=[int(x) for x in sys.argv[1].split(',')]).pid)")
 
 
 SELFTEST = ("import importlib.util,sys;s=importlib.util.spec_from_file_location('p',sys.argv[1]);"
@@ -143,6 +151,49 @@ def _argv():
     return getattr(sys, "orig_argv", None) or [sys.executable, *subprocess._args_from_interpreter_flags(), *sys.argv]
 
 
+def _hand_over(srv):
+    """Let a new process take over at once; finish our streams, then exit. Returns only if it did not come up.
+    (Waiting for a moment with no request took up to 30 min with several sessions at work.)"""
+    ours, theirs = socket.socketpair()
+    fds, pid = (srv.socket.fileno(), theirs.fileno()), None
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", SPAWN, "%d,%d" % fds, *_argv()], pass_fds=fds, timeout=30,
+                           stdout=subprocess.PIPE, env={**os.environ, LISTEN_FD_ENV: str(fds[0]), HANDOVER_FD_ENV: str(fds[1])})
+        pid = int(r.stdout)
+        theirs.close()  # so that its death reads as end of file
+        ours.settimeout(30)
+        if ours.recv(2) != b"up":
+            raise OSError("it ended before it was up")
+    except Exception as e:
+        _log(f"reload failed, old code keeps running: {e!r}")
+        if pid:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+        return
+    _draining.set()
+    _sd_notify("WATCHDOG=1")
+    _sd_notify(f"MAINPID={pid}")  # before "go": systemd takes messages from the main process only
+    ours.sendall(b"go")
+    srv.shutdown()
+    srv.socket.close()
+    _log(f"reloading: cc_strip_*.py changed; process {pid} took over, {_inflight[0]} request(s) finish here")
+    t0 = quiet = time.time()
+    while time.time() - quiet < 2 and time.time() - t0 < 7200:  # 2 s: a request just accepted is not counted yet
+        time.sleep(0.1)
+        quiet = time.time() if _inflight[0] else quiet
+    os._exit(0)
+
+
+def _taken_over():
+    """In the process _hand_over started: say we are up, wait for the old one's go."""
+    fd = os.environ.pop(HANDOVER_FD_ENV, None)
+    if fd:
+        with socket.socket(fileno=int(fd)) as s:
+            s.sendall(b"up")
+            if s.recv(2) != b"go":
+                sys.exit("the old process went away")
+
+
 def _reloader(srv, cur):
     """Re-exec this process when _parts() change and the new file passes SELFTEST."""
     bad = None
@@ -163,6 +214,10 @@ def _reloader(srv, cur):
         if err:
             bad = d
             _log(f"reload skipped, new file fails self-test (old code keeps running): {err}")
+            continue
+        if sys.platform.startswith("linux") and os.environ.get("NOTIFY_SOCKET"):
+            _hand_over(srv)
+            bad = d
             continue
         t0 = time.time()
         while _inflight[0] and time.time() - t0 < 1800:  # still serving: wait for a gap
@@ -253,6 +308,7 @@ if __name__ == "__main__":
     _load_cert(ctx)
     fd = os.environ.pop(LISTEN_FD_ENV, None)
     srv = TLSServer(("127.0.0.1", PORT), H, ctx, listen_fd=int(fd) if fd else None)
+    _taken_over()
     _write_pid()
     threading.Thread(target=_watchdog, daemon=True).start()
     threading.Thread(target=_reloader, args=(srv, started_from), daemon=True).start()

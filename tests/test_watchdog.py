@@ -5,15 +5,19 @@
   one RESTART_RESET=1, so the unit's restart backoff starts again at RestartSec.
 * A hot reload must not starve the watchdog (2026-11-30: five quick reloads left 30 s
   without a ping; systemd killed the proxy mid-request): the old process notifies while it
-  drains and before the exec, the new one pings at once instead of after a full interval.
+  hands over, the new one pings at once instead of after a full interval.
 """
 import glob
+import http.client
+import http.server
 import os
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -50,8 +54,10 @@ class Watchdog(unittest.TestCase):
         with open(self.log, "wb") as err:
             p = subprocess.Popen([sys.executable, "-I", os.path.join(d, "cc_strip_proxy.py")], env=env,
                                  stdout=subprocess.DEVNULL, stderr=err)
+        self.proc, self.port = p, int(env["CC_STRIP_PORT"])
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
+        self.addCleanup(subprocess.run, ["pkill", "-9", "-f", os.path.join(d, "cc_strip_proxy.py")])  # after a reload: a new pid
 
         def recv(msgs, until, deadline=30):
             """Append (seconds since start, message) to msgs until until(msgs) or deadline."""
@@ -105,6 +111,56 @@ class Watchdog(unittest.TestCase):
         self.assertTrue(after and after[0] - r2[1] < 2, f"new process did not ping at once: {msgs}")
         pings = [t for t, x in msgs if x == "WATCHDOG=1"]
         self.assertLess(max(b - a for a, b in zip(pings, pings[1:])), interval + 1, msgs)
+
+    def test_a_reload_takes_over_at_once_and_an_open_stream_goes_on(self):
+        """kuhy's sessions stream all the time: a reload must neither wait for them nor cut them."""
+        release = threading.Event()
+
+        class Slow(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "10")
+                self.end_headers()
+                self.wfile.write(b"first")
+                self.wfile.flush()
+                release.wait(60)
+                self.wfile.write(b" last")
+
+            def log_message(self, *a):
+                pass
+        certs = tempfile.mkdtemp(prefix="cctl-up-")
+        self.addCleanup(shutil.rmtree, certs, True)
+        subprocess.run([sys.executable, os.path.join(FILES, "cc_strip_ctl.py"), "cert"], check=False, capture_output=True,
+                       env=dict(os.environ, CC_STRIP_CERT_DIR=certs))
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(os.path.join(certs, "cert.pem"), os.path.join(certs, "key.pem"))
+        up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+        up.socket = ctx.wrap_socket(up.socket, server_side=True)
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        self.addCleanup(release.set)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        d, recv = self.start(CC_STRIP_UPSTREAM=f"127.0.0.1:{up.server_address[1]}",
+                             CC_STRIP_UPSTREAM_CAFILE=os.path.join(certs, "cert.pem"))
+        msgs = recv([], lambda m: "READY=1" in [x for _t, x in m])
+
+        def get(path):
+            c = http.client.HTTPSConnection("127.0.0.1", self.port, context=ssl._create_unverified_context(), timeout=30)
+            c.request("GET", path)
+            return c.getresponse()
+        stream = get("/slow")
+        self.assertEqual(stream.read(5), b"first")
+        with open(os.path.join(d, "cc_strip_conf.py"), "a") as f:
+            f.write("\n# touched: reload\n")
+        recv(msgs, lambda m: len([1 for _t, x in m if x == "READY=1"]) == 2, 20)
+        new = [int(x[8:]) for _t, x in msgs if x.startswith("MAINPID=")]
+        self.assertEqual([x for _t, x in msgs][-2:], [f"MAINPID={new[0]}" if new else "", "READY=1"], msgs)
+        self.assertEqual(get("/__cc_strip_health").read(), b"ok", "the new process answers")
+        self.assertIsNone(self.proc.poll(), "the old one still has a stream")
+        release.set()
+        self.assertEqual(stream.read(), b" last", "the stream was not cut")
+        self.assertEqual(self.proc.wait(15), 0, "then the old one ends")
+        self.assertEqual(get("/__cc_strip_health").read(), b"ok")
 
 
 if __name__ == "__main__":
