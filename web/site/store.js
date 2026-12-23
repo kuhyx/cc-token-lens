@@ -14,11 +14,20 @@ function tx(mode, run) {
   });
 }
 
-export const load = () => tx("readonly", (s) => s.getAll());
+export async function load() {
+  const kept = await tx("readonly", (s) => s.getAll());
+  return kept.map(({ bytes, ...e }) => (bytes ? { ...e, file: new Blob([bytes]) } : e));
+}
 export const clear = () => tx("readwrite", (s) => s.clear());
 export async function save(entries) {
   await clear();
   if (entries.reduce((a, e) => a + e.file.size, 0) > KEEP_MAX) return false;
-  await tx("readwrite", (s) => { for (const e of entries) s.put(e); });
+  const put = (list) => tx("readwrite", (s) => { for (const e of list) s.put(e); });
+  try {
+    await put(entries);
+  } catch {
+    // A private Safari tab refuses to store a File, but takes its bytes.
+    await put(await Promise.all(entries.map(async ({ file, ...e }) => ({ ...e, bytes: await file.arrayBuffer() }))));
+  }
   return true;
 }
