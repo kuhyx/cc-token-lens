@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """cc_strip_proxy: local TLS proxy that deletes context blocks Claude Code has no switch for.
 
-Claude Code -> https://127.0.0.1:PORT (ANTHROPIC_BASE_URL) -> https://api.anthropic.com
+Claude Code -> 127.0.0.1:PORT (its HTTPS_PROXY, or an older session's ANTHROPIC_BASE_URL) -> https://api.anthropic.com
 On POST /v1/messages it removes, before forwarding:
   * the "# Environment" / "# Environment update" message (cwd, git, OS, model, date...)
   * the "# userEmail" section of the account-context <system-reminder>
@@ -57,6 +57,7 @@ import time
 # modules sit next to this file: here, else where a linked install's symlink points (one added since the last setup install)
 sys.path[:0] = dict.fromkeys([os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))])
 
+import cc_strip_connect
 from cc_strip_conf import CACHE_DIR, CERT_DIR, PORT, UPSTREAM
 from cc_strip_rules import defer_tools, strip_messages, strip_system, strip_tools  # noqa: F401
 from cc_strip_server import H, TLSServer, _draining, _inflight, _log
@@ -109,7 +110,7 @@ def _watchdog():
 
 SELF = os.path.abspath(__file__)
 # The proxy is this file plus these modules beside it; a change to any of them reloads it.
-MODULES = ("cc_strip_conf", "cc_strip_context", "cc_strip_defer", "cc_strip_rules", "cc_strip_specs", "cc_strip_specs_files", "cc_strip_server")
+MODULES = ("cc_strip_conf", "cc_strip_connect", "cc_strip_context", "cc_strip_defer", "cc_strip_rules", "cc_strip_specs", "cc_strip_specs_files", "cc_strip_server")
 
 
 def _parts():
@@ -270,17 +271,14 @@ def _no_ctl_error(why=None):
          "check: cc_strip_ctl.py doctor")
 
 
-def _load_cert(ctx):
-    ctx.load_cert_chain(os.path.join(CERT_DIR, "cert.pem"), os.path.join(CERT_DIR, "key.pem"))
-
-
-def _cert_renewer(ctl, ctx):
+def _cert_renewer(ctl, srv):
     """Daily: renew the cert if due; a switched cert is loaded for new connections at once."""
     while True:
         time.sleep(86400)
         try:
             if ctl.ensure_cert(CERT_DIR, log=_log):
-                _load_cert(ctx)
+                cc_strip_connect.load_cert(srv._ctx)
+                srv._api_ctx = cc_strip_connect.api_context(_log)
                 _log("cert renewed and loaded")
         except Exception as e:
             _log(f"cert renewal failed: {e!r}")
@@ -303,17 +301,14 @@ if __name__ == "__main__":
         ctl.ensure_cert(CERT_DIR, log=_log) if ctl else _no_ctl_error()
     except Exception as e:  # a ctl that loaded stays: the daily renewer retries (and logs)
         _no_ctl_error(f"failed: {e!r}")
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    _load_cert(ctx)
     fd = os.environ.pop(LISTEN_FD_ENV, None)
-    srv = TLSServer(("127.0.0.1", PORT), H, ctx, listen_fd=int(fd) if fd else None)
+    srv = TLSServer(("127.0.0.1", PORT), H, cc_strip_connect.context(), listen_fd=int(fd) if fd else None, api_ctx=cc_strip_connect.api_context(_log))
     _taken_over()
     _write_pid()
     threading.Thread(target=_watchdog, daemon=True).start()
     threading.Thread(target=_reloader, args=(srv, started_from), daemon=True).start()
     if ctl:
-        threading.Thread(target=_cert_renewer, args=(ctl, ctx), daemon=True).start()
+        threading.Thread(target=_cert_renewer, args=(ctl, srv), daemon=True).start()
     _log(f"cc_strip_proxy on https://127.0.0.1:{PORT} -> https://{UPSTREAM}" + (" (reloaded)" if fd else ""))
     _sd_notify("READY=1")
     srv.serve_forever()

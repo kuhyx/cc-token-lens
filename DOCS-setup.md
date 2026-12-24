@@ -21,8 +21,15 @@ Turns of the pipeline pass the same `~/.claude/min-system-prompt.txt`, so they g
 Sessions without the mark keep the tools they had.
 There, the proxy defers the tools that `deny` does not block now.
 It leaves them out of the list, so they cost nothing.
-The proxy makes its own certificate for `localhost`, and only Claude Code trusts it.
+Claude Code finds the proxy through `HTTPS_PROXY`, so Remote Control still works.
+The proxy opens just the traffic to `api.anthropic.com`.
+Each other host gets a plain tunnel that the proxy can't read.
+The proxy makes its own certificates for `localhost` and `api.anthropic.com`.
+Only Claude Code trusts them.
 It does this through `NODE_EXTRA_CA_CERTS`, and puts nothing in your PC's trust store.
+A program that Claude Code starts gets `HTTPS_PROXY` too.
+Its first call to `api.anthropic.com` may fail, as it does not trust the certificate.
+The next one goes straight through.
 On Linux, `systemd` starts the proxy when you sign in.
 On macOS, `launchd` starts it, and on Windows, the `Startup` folder does.
 It also adds a hook that warns you about new builds of Claude Code.

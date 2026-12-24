@@ -28,7 +28,7 @@ from .common import (BACKUP, BEGIN, CLAUDE, CLAUDE_JSON, CONTINUE_FILES, CTL, CT
 from .common import MANIFEST  # (also lens_cli prints inst.MANIFEST)
 from .components import _ctl, _fill, _has_hook, _hook_script, resolve  # noqa: F401
 from .shellrc import posix_block, ps_block, put_block, rc_targets
-from .uninstall import status, uninstall  # noqa: F401
+from .uninstall import drop_old_route, status, uninstall  # noqa: F401
 
 
 def describe(comps, port):
@@ -198,6 +198,7 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
                 m["components"] = sorted(set(m["components"]) | {c})
                 continue
             log(f"  cc_strip_proxy answers on https://127.0.0.1:{port}")
+            drop_old_route(m, settings, port)
         if c == "wrapper":
             _write_file(m, MIN_PROMPT, content=spec["system_prompt"])
             _write_file(m, WRAPPER_FLAGS, content="".join(_fill(f, port) + "\n" for f in spec["flags"]))

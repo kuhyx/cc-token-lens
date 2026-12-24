@@ -222,10 +222,12 @@ export function capture({ cwd, prompt, mode = "interactive", timeoutMs = 45000, 
       delete env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC; delete env.DISABLE_TELEMETRY;
       const bin = findClaude();
       // ~/.claude/settings.json `env` overrides the process environment, and it sets
-      // ANTHROPIC_BASE_URL to cc_strip_proxy (-> the real API). --settings outranks
-      // it, so the fake API URL goes there too, or the dry run would spend tokens.
+      // HTTPS_PROXY (older installs: ANTHROPIC_BASE_URL) to cc_strip_proxy (-> the real API).
+      // --settings outranks it, so the fake API URL and the dead proxy go there too, or the
+      // dry run would spend tokens.
       // extraSettings: e.g. {sandbox: {enabled: true}} to see what a variant setup sends
-      const pin = ["--settings", JSON.stringify({ ...extraSettings, env: { ...(extraSettings.env || {}), ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL } })];
+      const pin = ["--settings", JSON.stringify({ ...extraSettings, env: { ...(extraSettings.env || {}),
+        ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL, HTTPS_PROXY: env.HTTPS_PROXY, NO_PROXY: env.NO_PROXY } })];
       pin.push("--session-id", sid, ...flags, ...extraFlags);
       const args = mode === "print" ? ["-p", "--no-session-persistence", ...pin, prompt] : [...pin, prompt];
       if (mode === "print") {

@@ -61,7 +61,8 @@ class SetupRoundTrip(unittest.TestCase):
             s = json.load(f)
         self.assertEqual(s["model"], "opus")
         self.assertEqual(s["env"]["FOO"], "1")
-        self.assertEqual(s["env"]["ANTHROPIC_BASE_URL"], f"https://127.0.0.1:{self.port}")
+        self.assertEqual(s["env"]["HTTPS_PROXY"], f"http://127.0.0.1:{self.port}")
+        self.assertNotIn("ANTHROPIC_BASE_URL", s["env"])  # Remote Control refuses to start with one
         self.assertTrue(os.path.isfile(s["env"]["NODE_EXTRA_CA_CERTS"]))
         sys.path.insert(0, ROOT)
         from claude_setup import profile
@@ -104,7 +105,7 @@ class SetupRoundTrip(unittest.TestCase):
         with open(os.path.join(self.home, ".claude.json")) as f:
             self.assertEqual(json.load(f), {"numStartups": 3})
         for p in ("scripts/cc_strip_proxy.py", "scripts/cc_strip_ctl.py", "hooks/cc_strip_pending.py",
-                  "scripts/cc_strip_context.py", "scripts/cc_strip_defer.py", "scripts/cc_strip_rules.py", "scripts/cc_strip_specs.py", "scripts/cc_strip_specs_files.py", "scripts/cc_strip_tls.py",
+                  "scripts/cc_strip_connect.py", "scripts/cc_strip_context.py", "scripts/cc_strip_defer.py", "scripts/cc_strip_rules.py", "scripts/cc_strip_specs.py", "scripts/cc_strip_specs_files.py", "scripts/cc_strip_tls.py",
                   "scripts/cc_strip_doctor.py",
                   "min-system-prompt.txt", "wrapper-flags", "scripts/cc_continue_gate.py", "scripts/cc_continue_handoff.py",
                   "scripts/cc_continue_launch.py", "scripts/cc_continue_linux.py", "scripts/cc_guard.py",
@@ -130,7 +131,8 @@ class SetupRoundTrip(unittest.TestCase):
             while not stop.is_set():
                 try:
                     with open(self.settings) as f:
-                        seen.append(json.load(f).get("env", {}).get("ANTHROPIC_BASE_URL"))
+                        e = json.load(f).get("env", {})
+                        seen.append((e.get("HTTPS_PROXY"), e.get("ANTHROPIC_BASE_URL")))
                 except (OSError, ValueError):
                     pass
                 time.sleep(0.02)
@@ -142,17 +144,44 @@ class SetupRoundTrip(unittest.TestCase):
         stop.set()
         t.join()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("https://gateway.example", seen)
+        self.assertIn(("", "https://gateway.example"), seen)  # an empty HTTPS_PROXY: no proxy
         with open(self.settings) as f:
             self.assertEqual(json.load(f), USER_SETTINGS)
 
-    def test_handoff_url_defaults_to_anthropic(self):
+    def test_handoff_defaults_to_straight_to_anthropic(self):
         sys.path.insert(0, ROOT)
-        from claude_setup.uninstall import handoff_url
-        proxy = f"https://127.0.0.1:{self.port}"
-        self.assertEqual(handoff_url({}, proxy), "https://api.anthropic.com")
-        self.assertEqual(handoff_url({"ANTHROPIC_BASE_URL": proxy}, proxy), "https://api.anthropic.com")
-        self.assertEqual(handoff_url({"ANTHROPIC_BASE_URL": "https://gw"}, proxy), "https://gw")
+        from claude_setup.uninstall import handoff
+        go = lambda **env: [v for _path, v in handoff(env, 47000)]  # noqa: E731
+        straight = ["", "https://api.anthropic.com"]
+        self.assertEqual(go(), straight)
+        self.assertEqual(go(HTTPS_PROXY="http://127.0.0.1:47000", ANTHROPIC_BASE_URL="https://127.0.0.1:47000"), straight)
+        self.assertEqual(go(HTTPS_PROXY="http://corp:3128", ANTHROPIC_BASE_URL="https://gw"), ["http://corp:3128", "https://gw"])
+
+    def test_reinstall_moves_an_older_install_off_the_base_url(self):
+        self.install_proxy()
+        manifest = os.path.join(self.home, ".claude", "cc-token-lens", "install.json")
+        old = f"https://127.0.0.1:{self.port}"
+        for before, after in ((None, None), (old, None), ("https://gw", "https://gw")):
+            with self.subTest(before=before):
+                with open(self.settings) as f:
+                    s = json.load(f)
+                with open(manifest) as f:
+                    m = json.load(f)
+                del s["env"]["HTTPS_PROXY"]
+                s["env"]["ANTHROPIC_BASE_URL"] = old
+                m["keys"] = [e for e in m["keys"] if e["path"] != ["env", "HTTPS_PROXY"]] + [
+                    {"file": "settings", "path": ["env", "ANTHROPIC_BASE_URL"], "set": old,
+                     "prev": before or {"__cc_token_lens_absent__": True}}]
+                for path, data in ((self.settings, s), (manifest, m)):
+                    with open(path, "w") as f:
+                        json.dump(data, f)
+                self.install_proxy()
+                with open(self.settings) as f:
+                    env = json.load(f)["env"]
+                self.assertEqual(env.get("ANTHROPIC_BASE_URL"), after)
+                self.assertEqual(env["HTTPS_PROXY"], f"http://127.0.0.1:{self.port}")
+                with open(manifest) as f:
+                    self.assertNotIn(["env", "ANTHROPIC_BASE_URL"], [e["path"] for e in json.load(f)["keys"]])
 
     def test_uninstall_refuses_inside_claude_code(self):
         self.install_proxy()
@@ -160,7 +189,7 @@ class SetupRoundTrip(unittest.TestCase):
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         self.assertIn("plain terminal", r.stderr)
         with open(self.settings) as f:
-            self.assertEqual(json.load(f)["env"]["ANTHROPIC_BASE_URL"], f"https://127.0.0.1:{self.port}")
+            self.assertEqual(json.load(f)["env"]["HTTPS_PROXY"], f"http://127.0.0.1:{self.port}")
         self.assertTrue(self.health(), "proxy stopped by a refused uninstall")
 
     def test_lean_writes_the_config_file_claude_code_reads(self):

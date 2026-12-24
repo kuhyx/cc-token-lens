@@ -29,7 +29,7 @@ def fake_home():
     # CC_CONTINUE_INPLACE, CLAUDE_PID: a test run from a Claude session must never end that session (route inplace)
     for k in ("CC_STRIP_PORT", "CC_STRIP_CERT_DIR", "NOTIFY_SOCKET", "WATCHDOG_USEC", "CLAUDECODE",
               "CC_CONTINUE_INPLACE", "CLAUDE_PID",
-              "ANTHROPIC_BASE_URL", "DBUS_SESSION_BUS_ADDRESS"):
+              "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "NO_PROXY", "DBUS_SESSION_BUS_ADDRESS"):
         env.pop(k, None)
     # tests/shims first on PATH (a no-op notify-send): cc_continue's "Claude continues ..." toasts never reach
     # the real desktop. Not in the fake home: a detached launcher notifies after the test removed that.

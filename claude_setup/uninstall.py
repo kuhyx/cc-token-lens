@@ -11,22 +11,40 @@ from .common import (ABSENT, BEGIN, CLAUDE_JSON, HOME, MANIFEST, MIN_PROMPT, SET
 from .components import _ctl, _fill, _has_hook, _hook_script
 from .shellrc import rc_targets, remove_block
 
-BASE_URL = ["env", "ANTHROPIC_BASE_URL"]
+ROUTE = ["env", "HTTPS_PROXY"]
+BASE_URL = ["env", "ANTHROPIC_BASE_URL"]  # the route of installs before 2026-12-24; sessions started then keep it
 ANTHROPIC_URL = "https://api.anthropic.com"
 HANDOFF_WAIT_SECONDS = 5  # a running session picked a settings change up within ~3 s when measured
 
 
-def handoff_url(environ, proxy_url):
-    """Where running sessions should send requests once the proxy stops: the shell's own URL, else Anthropic."""
-    url = environ.get("ANTHROPIC_BASE_URL")
-    return url if url and url != proxy_url else ANTHROPIC_URL
+def old_route(port):
+    return f"https://127.0.0.1:{port}"
 
 
-def _hand_off(settings, ind, url):
+def drop_old_route(m, settings, port):
+    """An older install pointed ANTHROPIC_BASE_URL at the proxy: put back what was there before it."""
+    old = [e for e in m["keys"] if e["path"] == BASE_URL]
+    if _get(settings, BASE_URL) in [old_route(port)] + [e["set"] for e in old]:
+        prev = old[0]["prev"] if old else ABSENT
+        _set(settings, BASE_URL, ABSENT if prev == old_route(port) else prev)
+    m["keys"] = [e for e in m["keys"] if e not in old]
+
+
+def handoff(environ, port):
+    """[(settings path, value)]: how running sessions reach the API once the proxy stops: by the shell's own
+    HTTPS_PROXY and ANTHROPIC_BASE_URL, else straight (an empty HTTPS_PROXY means none)."""
+    proxy, url = environ.get("HTTPS_PROXY", ""), environ.get("ANTHROPIC_BASE_URL")
+    return [(ROUTE, "" if proxy == f"http://127.0.0.1:{port}" else proxy),
+            (BASE_URL, url if url and url != old_route(port) else ANTHROPIC_URL)]
+
+
+def _hand_off(settings, ind, port):
     """A running Claude Code session takes a changed settings env value but keeps a deleted one,
-    so write `url` and let sessions pick it up before the key goes and the proxy stops."""
+    so write the new route and let sessions pick it up before the keys go and the proxy stops."""
     bridge = copy.deepcopy(settings)
-    _set(bridge, BASE_URL, url)
+    for path, value in handoff(os.environ, port):
+        if _get(settings, path) == ABSENT:
+            _set(bridge, path, value)
     _save_json(SETTINGS, bridge, ind)
     time.sleep(float(os.environ.get("CC_STRIP_HANDOFF_WAIT", HANDOFF_WAIT_SECONDS)))
 
@@ -60,8 +78,7 @@ def uninstall(log=print):
     kept = []
     settings, ind = _load_json(SETTINGS)
     cj, cj_ind = _load_json(CLAUDE_JSON)
-    proxy_url = next((e["set"] for e in m["keys"] if e["path"] == BASE_URL), None)
-    routed = proxy_url is not None and _get(settings, BASE_URL) == proxy_url
+    routed = any(e["path"] in (ROUTE, BASE_URL) and _get(settings, e["path"]) == e["set"] for e in m["keys"])
     for e in reversed(m["keys"]):
         target = settings if e["file"] == "settings" else cj
         cur = _get(target, e["path"])
@@ -83,8 +100,8 @@ def uninstall(log=print):
                 del settings["hooks"][h["event"]]
             if not settings["hooks"]:
                 del settings["hooks"]
-    if routed and _get(settings, BASE_URL) == ABSENT:
-        _hand_off(settings, ind, handoff_url(os.environ, proxy_url))
+    if routed:
+        _hand_off(settings, ind, m.get("port", 47823))
     _save_json(SETTINGS, settings, ind)
     if any(e["file"] == "claude_json" for e in m["keys"]) and os.path.exists(CLAUDE_JSON):
         _save_json(CLAUDE_JSON, cj, cj_ind)

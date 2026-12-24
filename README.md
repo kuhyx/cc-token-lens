@@ -146,11 +146,16 @@ Your shell start file may have its own `claude` function.
 Then the setup leaves it as it is.
 It tells you which flags to add.
 
-Live sessions still send their requests to the proxy once you drop `ANTHROPIC_BASE_URL`.
+Claude Code reaches the proxy through `HTTPS_PROXY` in its settings, so Remote Control works.
+Installs before 2026-12-24 used `ANTHROPIC_BASE_URL`, and Remote Control refuses that.
+Run `setup install` once more to move over, then restart your sessions.
+A session you do not restart keeps the old way, and the proxy still serves it.
+
+Live sessions still send their requests to the proxy once you drop `HTTPS_PROXY`.
 Each live session picks up a changed value.
-So before the proxy stops, `uninstall` points them at your shell's `ANTHROPIC_BASE_URL`.
-If your shell has none, it points them at Anthropic.
-Then it drops the key, so new sessions take your shell's value again.
+So before the proxy stops, `uninstall` gives them your shell's `HTTPS_PROXY` and `ANTHROPIC_BASE_URL`.
+If your shell has none, they go straight to Anthropic.
+Then it drops the keys, so new sessions take your shell's values again.
 `uninstall` blocks each run from a Claude Code session.
 You should run it from a plain terminal.
 

@@ -45,8 +45,9 @@ function python() {
 export function proxyActive() {
   try {
     const port = process.env.CC_STRIP_PORT || "47823";
-    const url = JSON.parse(fs.readFileSync(SETTINGS, "utf8"))?.env?.ANTHROPIC_BASE_URL || "";
-    return fs.existsSync(PROXY_SCRIPT) && new RegExp(`^https?://(127\\.0\\.0\\.1|localhost):${port}/?$`).test(url);
+    const env = JSON.parse(fs.readFileSync(SETTINGS, "utf8"))?.env || {};
+    const ours = new RegExp(`^https?://(127\\.0\\.0\\.1|localhost):${port}/?$`);
+    return fs.existsSync(PROXY_SCRIPT) && [env.HTTPS_PROXY, env.ANTHROPIC_BASE_URL].some((u) => ours.test(u || "")); // the second: older installs
   } catch { return false; }
 }
 

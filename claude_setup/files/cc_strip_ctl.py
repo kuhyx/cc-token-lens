@@ -15,7 +15,9 @@ Certificates (CERT_DIR = ~/.claude/cc_strip_proxy, override with CC_STRIP_CERT_D
   cert.pem, key.pem            the self-signed CA:FALSE cert the proxy serves, valid only
                                for 127.0.0.1 / localhost, 10 years
   next-cert.pem, next-key.pem  its successor during the overlap window
-  trust.pem                    cert.pem + next-cert.pem; Claude Code trusts this file
+  api-cert.pem, api-key.pem    the same for api.anthropic.com: served to a client that comes by HTTPS_PROXY
+                               (cc_strip_connect.py), with successors api-next-*.pem
+  trust.pem                    these certs together; Claude Code trusts this file
                                (NODE_EXTRA_CA_CERTS in ~/.claude/settings.json)
 Claude Code reads trust.pem once at startup, so renewal has two stages:
   1. OVERLAP_DAYS (60) before cert.pem expires a successor is created and added to
@@ -44,7 +46,9 @@ MACOS = sys.platform == "darwin"
 def paths(d=None):
     d = d or CERT_DIR
     return {k: os.path.join(d, f) for k, f in (("cert", "cert.pem"), ("key", "key.pem"), ("next", "next-cert.pem"),
-                                               ("nextkey", "next-key.pem"), ("trust", "trust.pem"))}
+                                               ("nextkey", "next-key.pem"), ("trust", "trust.pem"),
+                                               ("api", "api-cert.pem"), ("apikey", "api-key.pem"),
+                                               ("apinext", "api-next-cert.pem"), ("apinextkey", "api-next-key.pem"))}
 
 
 # --------------------------------------------------------------------------
@@ -81,8 +85,8 @@ def not_after(cert):
     return _tls().not_after(cert)
 
 
-def new_cert(cert, key):
-    return _tls().new_cert(cert, key)
+def new_cert(cert, key, api=False):
+    return _tls().new_cert(cert, key, api)
 
 
 def ensure_cert(d=None, overlap_days=None, switch_days=None, log=print):

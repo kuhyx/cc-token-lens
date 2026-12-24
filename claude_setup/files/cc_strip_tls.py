@@ -7,6 +7,8 @@ A cert is made with the `cryptography` package if it is installed, else the `ope
 """
 import datetime, os, shutil, ssl, subprocess, tempfile, time
 
+API = "api.anthropic.com"  # the name in api-cert.pem, for a client that comes by HTTPS_PROXY
+
 
 def not_after(cert):
     """Expiry of a PEM cert as a UTC timestamp, or None if unreadable."""
@@ -33,7 +35,7 @@ def valid_for(cert, key, days):
     return na is not None and na > time.time() + days * 86400
 
 
-def _new_cert_cryptography(cert, key):
+def _new_cert_cryptography(cert, key, api=False):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -46,8 +48,8 @@ def _new_cert_cryptography(cert, key):
     c = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key())
          .serial_number(x509.random_serial_number())
          .not_valid_before(now - datetime.timedelta(minutes=5)).not_valid_after(now + datetime.timedelta(days=3650))
-         .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
-                                                     x509.DNSName("localhost")]), critical=False)
+         .add_extension(x509.SubjectAlternativeName([x509.DNSName(API)] if api else [
+             x509.IPAddress(ipaddress.ip_address("127.0.0.1")), x509.DNSName("localhost")]), critical=False)
          .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
          .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False, key_encipherment=False,
                                       data_encipherment=False, key_agreement=False, key_cert_sign=False,
@@ -90,7 +92,7 @@ def _find_openssl():
     return None
 
 
-def _new_cert_openssl(cert, key):
+def _new_cert_openssl(cert, key, api=False):
     exe = _find_openssl()
     if not exe:
         raise RuntimeError("no certificate generator: install the Python package `cryptography` "
@@ -98,7 +100,7 @@ def _new_cert_openssl(cert, key):
     with tempfile.TemporaryDirectory() as td:
         cnf = os.path.join(td, "req.cnf")
         with open(cnf, "w") as f:
-            f.write(OPENSSL_CNF)
+            f.write(OPENSSL_CNF.replace("IP:127.0.0.1,DNS:localhost", f"DNS:{API}") if api else OPENSSL_CNF)
         # RSA 2048 + an explicit config: works with OpenSSL 1.1/3.x and macOS LibreSSL alike
         r = subprocess.run([exe, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-sha256",
                             "-config", cnf, "-keyout", key, "-out", cert],
@@ -107,16 +109,16 @@ def _new_cert_openssl(cert, key):
             raise RuntimeError(f"openssl failed: {r.stderr.strip()[-400:]}")
 
 
-def new_cert(cert, key):
-    """Write a fresh 10-year localhost cert + key (atomically: .tmp files then rename)."""
+def new_cert(cert, key, api=False):
+    """Write a fresh 10-year cert + key for localhost, or for the API's name (atomically: .tmp files then rename)."""
     os.makedirs(os.path.dirname(cert), exist_ok=True)
     ct, kt = cert + ".tmp", key + ".tmp"
     old = os.umask(0o077)
     try:
         try:
-            _new_cert_cryptography(ct, kt)
+            _new_cert_cryptography(ct, kt, api)
         except ImportError:
-            _new_cert_openssl(ct, kt)
+            _new_cert_openssl(ct, kt, api)
     finally:
         os.umask(old)
     os.chmod(ct, 0o644)
@@ -125,36 +127,44 @@ def new_cert(cert, key):
     os.replace(ct, cert)
 
 
+def _renew(cert, key, nxt, nextkey, overlap_days, switch_days, log, api=False):
+    """Create or renew one cert and its successor. True if `cert` changed."""
+    name = os.path.basename(cert)
+    if valid_for(cert, key, switch_days):
+        if not valid_for(cert, key, overlap_days) and not valid_for(nxt, nextkey, 1):
+            new_cert(nxt, nextkey, api)
+            log(f"cc_strip_cert: overlap started, successor of {name} added to trust.pem")
+        return False
+    if valid_for(nxt, nextkey, 1):
+        os.replace(nextkey, key)
+        os.replace(nxt, cert)
+        log(f"cc_strip_cert: {name} switched to the successor cert")
+        return True
+    for f in (nxt, nextkey):
+        if os.path.exists(f):
+            os.remove(f)
+    had = os.path.exists(cert)
+    new_cert(cert, key, api)
+    if had:
+        log(f"cc_strip_cert: no successor of {name} ready, new cert in use now; "
+            "Claude Code sessions started before this must be restarted")
+    return True
+
+
 def ensure_cert(p, overlap_days, switch_days, log=print):
-    """Create or renew the proxy cert (p: cc_strip_ctl.paths()). True if cert.pem changed (the proxy
+    """Create or renew the proxy's two certs (p: cc_strip_ctl.paths()). True if one changed (the proxy
     must load it)."""
     os.makedirs(os.path.dirname(p["cert"]), exist_ok=True)
     try:
         os.chmod(os.path.dirname(p["cert"]), 0o700)
     except OSError:
         pass
-    switched = False
-    if not valid_for(p["cert"], p["key"], switch_days):
-        if valid_for(p["next"], p["nextkey"], 1):
-            os.replace(p["nextkey"], p["key"])
-            os.replace(p["next"], p["cert"])
-            log("cc_strip_cert: switched to the successor cert")
-        else:
-            for f in (p["next"], p["nextkey"]):
-                if os.path.exists(f):
-                    os.remove(f)
-            had = os.path.exists(p["cert"])
-            new_cert(p["cert"], p["key"])
-            if had:
-                log("cc_strip_cert: no successor ready, new cert in use now; "
-                    "Claude Code sessions started before this must be restarted")
-        switched = True
-    elif not valid_for(p["cert"], p["key"], overlap_days) and not valid_for(p["next"], p["nextkey"], 1):
-        new_cert(p["next"], p["nextkey"])
-        log("cc_strip_cert: overlap started, successor cert added to trust.pem")
-    # trust.pem = cert.pem (+ next-cert.pem); rewritten only when its content changes
+    days = overlap_days, switch_days, log
+    switched = _renew(p["cert"], p["key"], p["next"], p["nextkey"], *days)
+    switched |= _renew(p["api"], p["apikey"], p["apinext"], p["apinextkey"], *days, api=True)
+    # trust.pem = both certs (+ their successors); rewritten only when its content changes
     data = b""
-    for f in (p["cert"], p["next"]):
+    for f in (p["cert"], p["next"], p["api"], p["apinext"]):
         if os.path.isfile(f) and os.path.getsize(f):
             with open(f, "rb") as fh:
                 data += fh.read()

@@ -1,5 +1,6 @@
 """cc_strip_proxy: the TLS server and the request handler that forwards to the API."""
 
+import gzip
 import http.client
 import json
 import os
@@ -12,6 +13,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import cc_strip_connect
 from cc_strip_conf import (CACHE_DIR, DUMP, STRIPPED_LOG, UPSTREAM, UPSTREAM_CAFILE, UPSTREAM_HOST,
     UPSTREAM_PORT)
 from cc_strip_rules import defer_tools, strip_messages, strip_system, strip_tools
@@ -131,6 +133,15 @@ def _conn():
     return c
 
 
+def _plain(data, encoding):
+    """A request body as JSON text; Claude Code packs large ones when it sees no proxy. Raises on an unknown packing."""
+    if encoding in ("", "identity"):
+        return data
+    if encoding == "gzip":
+        return gzip.decompress(data)
+    raise ValueError(f"request body packed with {encoding}")
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -144,12 +155,15 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"ok")
             return
-        n = int(self.headers.get("Content-Length") or 0)
-        data = self.rfile.read(n) if n else b""
-        st = None
-        if self.command == "POST" and self.path.split("?")[0].endswith("/v1/messages") and data:
+        if self.headers.get("Upgrade"):
+            self._splice()
+            return
+        data = self._body()
+        st, drop = None, HOP
+        messages = self.command == "POST" and self.path.split("?")[0].endswith("/v1/messages")
+        if messages and data:
             try:
-                body = json.loads(data)
+                body = json.loads(_plain(data, (self.headers.get("Content-Encoding") or "").strip().lower()))
                 names = {t.get("name") for t in body["tools"] if isinstance(t, dict)} if "tools" in body else None
                 body["messages"], st = strip_messages(body.get("messages", []), tool_names=names)
                 if "tools" in body:
@@ -170,16 +184,18 @@ class H(BaseHTTPRequestHandler):
                     ts = time.time_ns()
                     open(f"{DUMP}/{ts}-in.json", "wb").write(data)
                     open(f"{DUMP}/{ts}-out.json", "wb").write(new)
-                data = new
+                data, drop = new, HOP | {"content-encoding"}
                 if not any(st.values()):
                     st = None
             except Exception as e:  # never block a request
                 st = None
                 _log(f"passthrough ({type(e).__name__}: {e})")
-        hdrs = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
+        hdrs = {k: v for k, v in self.headers.items() if k.lower() not in drop}
         hdrs["Host"] = UPSTREAM if UPSTREAM_PORT != 443 else UPSTREAM_HOST
-        hdrs["Content-Length"] = str(len(data))
-        hdrs["Accept-Encoding"] = "identity"  # so the response msg_id can be read
+        if data or self.command in ("POST", "PUT", "PATCH"):
+            hdrs["Content-Length"] = str(len(data))
+        hdrs["Accept-Encoding"] = "identity" if messages else (  # so the response msg_id can be read
+            self.headers.get("Accept-Encoding") or "identity")
         for attempt in (0, 1):
             try:
                 c = _conn()
@@ -194,9 +210,14 @@ class H(BaseHTTPRequestHandler):
                     return
         try:
             self.send_response(r.status, r.reason)
+            bare = self.command == "HEAD" or r.status in (204, 304)  # by definition without a body
             for k, v in r.getheaders():
-                if k.lower() not in HOP:
+                if k.lower() not in HOP or (bare and k.lower() == "content-length"):
                     self.send_header(k, v)
+            if bare:
+                self.end_headers()
+                r.read()
+                return
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
             head = b""
@@ -220,6 +241,32 @@ class H(BaseHTTPRequestHandler):
                 c.close()
             except Exception:
                 pass
+
+    def _body(self):
+        if "chunked" not in (self.headers.get("Transfer-Encoding") or "").lower():
+            n = int(self.headers.get("Content-Length") or 0)
+            return self.rfile.read(n) if n else b""
+        parts = []
+        while size := int(self.rfile.readline(1024).split(b";")[0], 16):
+            parts.append(self.rfile.read(size))
+            self.rfile.readline(8)
+        while self.rfile.readline(65536).strip():  # trailers
+            pass
+        return b"".join(parts)
+
+    def _splice(self):
+        """A websocket (Remote Control): the request as it came, then bytes both ways."""
+        self.close_connection = True
+        try:
+            far = _up_ctx.wrap_socket(socket.create_connection((UPSTREAM_HOST, UPSTREAM_PORT), timeout=30),
+                                      server_hostname=UPSTREAM_HOST)
+            head = f"{self.command} {self.path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in self.headers.items())
+            far.sendall(head.encode("latin-1") + b"\r\n" + self._body())
+        except OSError as e:
+            _log(f"upstream error: {type(e).__name__}: {e}")
+            self.send_error(502, "cc_strip_proxy: upstream unreachable")
+            return
+        cc_strip_connect.pump(self.connection, far)
 
     def _counted(self):
         with _inflight_lock:
@@ -246,8 +293,8 @@ _draining = threading.Event()  # another process took over: finish what runs her
 class TLSServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, addr, handler, ctx, listen_fd=None):
-        self._ctx = ctx
+    def __init__(self, addr, handler, ctx, listen_fd=None, api_ctx=None):
+        self._ctx, self._api_ctx = ctx, api_ctx
         if listen_fd is None:
             super().__init__(addr, handler)
         else:  # socket handed over by the previous process (reload)
@@ -263,16 +310,33 @@ class TLSServer(ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = "localhost", self.server_address[1]
 
-    def get_request(self):
-        sock, addr = self.socket.accept()
-        sock.settimeout(30)  # handshake timeout
+    def finish_request(self, sock, addr):
+        """In the connection's own thread: which way in (cc_strip_connect.py), TLS, then the handler."""
+        sock.settimeout(30)
+        first = sock.recv(1, socket.MSG_PEEK)
+        if not first:
+            return
+        by_connect = first != b"\x16"  # not a TLS hello
+        if by_connect:
+            with _inflight_lock:
+                _inflight[0] += 1  # a tunnel counts as a request: a reload lets it finish
+            try:
+                if not cc_strip_connect.answer(sock, self._api_ctx is not None, (UPSTREAM_HOST, UPSTREAM_PORT), _log):
+                    return
+            finally:
+                with _inflight_lock:
+                    _inflight[0] -= 1
         try:
-            s = self._ctx.wrap_socket(sock, server_side=True)
-        except Exception:
-            sock.close()
+            s = (self._api_ctx if by_connect else self._ctx).wrap_socket(sock, server_side=True)
+        except ssl.SSLError as e:
+            if by_connect and "ALERT" in str(e).upper():
+                cc_strip_connect.refused()
             raise
         s.settimeout(None)
-        return s, addr
+        try:
+            self.RequestHandlerClass(s, addr, self)
+        finally:
+            self.shutdown_request(s)
 
     def handle_error(self, request, client_address):  # bad handshakes etc.: log one line, keep serving
         _log(f"client error from {client_address}: {sys.exc_info()[1]!r}")

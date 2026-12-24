@@ -4,7 +4,7 @@ Components (all on by default; pick with --only / --skip):
   proxy    cc_strip_proxy: local TLS proxy between Claude Code and api.anthropic.com that
            removes the Environment block and userEmail, drops the EndConversation tool and
            sends shorter wording for the Bash/Read/Edit tool texts. Includes its TLS cert,
-           autostart, the ANTHROPIC_BASE_URL / NODE_EXTRA_CA_CERTS settings, and a hook that
+           autostart, the HTTPS_PROXY / NODE_EXTRA_CA_CERTS settings, and a hook that
            tells you when a Claude Code update brought tool text the proxy can't shorten yet.
   prompts  cut built-in prompt text: CLAUDE_CODE_REMOVE_PROMPT_STRINGS (exact sentences
            removed from the system prompt), no git instructions, no attribution header,
@@ -79,6 +79,7 @@ DENY_TOOLS = [
     "WaitForMcpServers",
     "SendFeedback",
     "Agent(claude-code-guide)",  # interactive-only subagent type; -p never lists it
+    "Agent(web-fetch)",  # ~530 tokens once Agent loads; it stands in for WebFetch, which is there (deferred)
 ]
 
 # The wrapper's --system-prompt-file: cc_strip_proxy recognises wrapper sessions by it and takes it out.
@@ -89,7 +90,9 @@ COMPONENTS = {
         "summary": "cc_strip_proxy (TLS proxy that strips Environment/userEmail and shortens tool text)",
         # env values with {placeholders} are filled in by components.py (_fill)
         "env": {
-            "ANTHROPIC_BASE_URL": "https://127.0.0.1:{port}",
+            # not ANTHROPIC_BASE_URL (installs before 2026-12-24): Remote Control refuses any but the API's own
+            "HTTPS_PROXY": "http://127.0.0.1:{port}",
+            "NO_PROXY": "localhost,127.0.0.1,::1",
             "NODE_EXTRA_CA_CERTS": "{trust_pem}",
         },
         "hooks": {"UserPromptSubmit": "{python} -S -s {hook}"},

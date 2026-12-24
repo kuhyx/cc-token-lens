@@ -61,7 +61,7 @@ rc=0
 [ "$rc" -le 1 ] || exit "$rc"  # 3 = blocked before anything was written (it says why)
 
 # `setup install` only prints the systemd commands and, while the proxy isn't answering, does not
-# point Claude Code at it (no ANTHROPIC_BASE_URL = no stripping, no deferred tools). This script is
+# point Claude Code at it (no HTTPS_PROXY = no stripping, no deferred tools). This script is
 # the explicit opt-in: run them, then install again so it finds the proxy up and finishes.
 if [ "${CC_TOKEN_LENS_NO_SERVICE:-}" != 1 ] && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/cc-strip-proxy.service" ] \
         && command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
