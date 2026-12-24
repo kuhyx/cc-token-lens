@@ -9,3 +9,6 @@ kind = "tool"
 build = "scripts/build_site_app.sh"
 dist = "build/site"
 limits = "Reads session logs you pick; no live dry run and no lean-setup install or proxy. Nothing is uploaded."
+
+[site_app.android]
+label = "TokenLens"
