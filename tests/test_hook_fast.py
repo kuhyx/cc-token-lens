@@ -64,6 +64,10 @@ class Fast(unittest.TestCase):
         for script in ("cc_guard.py", "cc_continue_gate.py"):
             for call_ in (bash, read):
                 self.quiet(script, {"hook_event_name": "PreToolUse", **call_})
+        photo = os.path.join(self.home, "Photo.JPG")  # far over the size limit, but no rule reads an image
+        with open(photo, "wb") as f:
+            f.write(b"\xff\xd8" + b"x" * 100_000)
+        self.quiet("cc_guard.py", {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": photo}})
         self.quiet("cc_guard.py", {"hook_event_name": "PostToolUse", **bash})
         self.quiet("cc_continue_gate.py", {"hook_event_name": "UserPromptSubmit", "prompt": "hi"})
         self.quiet("cc_strip_pending.py", {"hook_event_name": "UserPromptSubmit", "prompt": "hi"})

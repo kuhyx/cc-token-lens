@@ -10,6 +10,7 @@ import sys
 
 TAIL_BYTES = 2_000_000  # the last usage line is near the end; never read a whole multi-MB transcript
 FIRST_TAIL = 65_536
+BINARY_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".pdf", ".ipynb"}  # no guard rule reads these
 INPUT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 

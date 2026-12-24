@@ -31,14 +31,15 @@ def limit(name: str, default: int) -> int:
 def may_fire(ev: str, tool: str, inp: dict) -> bool:
     """False when no rule can have anything to say on this call: judged by the words of a command and the size
     of a file, never narrower than the rules themselves."""
-    from cc_hook_fast import size
+    from cc_hook_fast import BINARY_EXT, size
     if tool == "Bash":
         command = str(inp.get("command", ""))
         git = ev == "PreToolUse" and "git" in command and ("commit" in command or "push" in command)
         return git or "<<" in command  # a heredoc: its targets before and after
-    if tool not in ("Read", "Edit") or not inp.get("file_path"):
+    path = inp.get("file_path")
+    if tool not in ("Read", "Edit") or not path or os.path.splitext(path)[1].lower() in BINARY_EXT:
         return False
-    big = size(os.path.expanduser(inp["file_path"]))
+    big = size(os.path.expanduser(path))
     if ev == "PreToolUse":
         return tool == "Read" and not inp.get("limit") and big > min(limit("CC_GUARD_QUERY_BYTES", 8000),
                                                                      limit("CC_GUARD_READ_BYTES", 15000))

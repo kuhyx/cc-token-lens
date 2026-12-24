@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
-from helpers import FILES, fake_home, run  # noqa: E402
+from helpers import FILES, fake_home, run, written  # noqa: E402
 from test_continue import TERMINAL_VARS, transcript  # noqa: E402
 
 sys.path.insert(0, FILES)
@@ -297,7 +297,7 @@ class Launcher(unittest.TestCase):
             lines = [json.loads(x) for x in r.stdout.splitlines()]
             self.assertEqual(lines[0], {"waiting": ["a1"]})
             self.assertEqual(lines[-1]["route"], "custom")
-            with open(out, encoding="utf-8") as f:
+            with open(written(out), encoding="utf-8") as f:
                 self.assertIn("### task a1: still running", json.loads(f.readline())["saw"])
         finally:
             shutil.rmtree(home, ignore_errors=True)

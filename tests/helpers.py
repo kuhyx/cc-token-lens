@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -115,3 +116,11 @@ def calls(log):
             return f.read().splitlines()
     except OSError:
         return []
+
+
+def written(path, seconds=20):
+    """The path, once a background process has put something in it (or the time is up: the caller's read then fails)."""
+    end = time.monotonic() + seconds
+    while not (os.path.exists(path) and os.path.getsize(path)) and time.monotonic() < end:
+        time.sleep(0.05)
+    return path

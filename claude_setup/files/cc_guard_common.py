@@ -6,7 +6,8 @@ import os
 import re
 from pathlib import Path
 
-BINARY_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".pdf", ".ipynb"}
+from cc_hook_fast import BINARY_EXT
+
 SIZE_SKIP_PARTS = {".git", "node_modules", "dist", "build", ".venv", "venv", "__pycache__", ".next"}
 SIZE_SKIP_NAMES = {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.lock", "poetry.lock", "uv.lock"}
 SIZE_SKIP_EXT = {".lock", ".map", ".svg", ".csv", ".tsv", ".jsonl", ".log", ".txt", ".min.js", ".min.css"}
