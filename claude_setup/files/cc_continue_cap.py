@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -17,6 +16,7 @@ WINDOWS = os.name == "nt"
 
 
 def _detached(cmd: list[str], log: Path):
+    import subprocess  # only here: the notice, shown while Claude waits, does without it
     kw = {"stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT}
     with log.open("ab") as out:
         if WINDOWS:
@@ -41,18 +41,18 @@ def stopped_call(event: dict) -> dict | None:
 
 def warn_note(transcript: Path, ctx: int, cap: int) -> str:
     """Once per session, short of the cap: what tells the model to finish, or to save what a successor needs."""
-    import cc_continue_handoff as handoff
+    from cc_continue_notes import MAX_NOTES, notes_file  # not the whole handoff writer: Claude waits for this
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     try:
         (STATE_DIR / f"warned-{transcript.stem}").mkdir()  # atomic: one note per session
     except FileExistsError:
         return ""
     headless = os.environ.get("CC_CONTINUE_HANDOFF_DIR")
-    notes = handoff.notes_file(transcript, Path(headless) if headless else None)
+    notes = notes_file(transcript, Path(headless) if headless else None)
     return (f"Context is at {ctx // 1000}k of the {cap // 1000}k cap. At the cap this session is stopped mid-step and a "
             "fresh one continues from a mechanical handoff that holds your narration but none of your tool results. If "
             "the rest of the work fits in the context left, finish it now. Otherwise write now to "
-            f"{notes} (at most {handoff.MAX_NOTES} bytes) what a successor needs: the facts and numbers you "
+            f"{notes} (at most {MAX_NOTES} bytes) what a successor needs: the facts and numbers you "
             "established, what you decided and why, the files you wrote, and what is left, in order. When one of those "
             "changes, update it with a small Edit sent in the same message as your next tool call. Saving notes is not a "
             "handoff: keep working until the cap stops you; if you end your turn first, nothing continues.")
