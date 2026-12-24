@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -172,6 +173,26 @@ class Connect(unittest.TestCase):
         self.tls()  # used up: the next client is shortened again
         self.log.seek(0)
         self.assertIn("does not trust api-cert.pem", self.log.read())
+
+    def test_claude_code_refuses_the_cert_without_a_tls_alert(self):
+        """Seen 2026-12-24 (2.1.358): it reports UNABLE_TO_VERIFY_LEAF_SIGNATURE and just drops the connection."""
+        for linger in (struct.pack("ii", 1, 0), struct.pack("ii", 0, 0)):  # a reset, a plain close
+            with self.subTest(linger=linger):
+                status, s = self.raw(f"CONNECT {API}:443 HTTP/1.1")
+                self.assertEqual(status, 200)
+                out = ssl.MemoryBIO()
+                hello = ssl.create_default_context().wrap_bio(ssl.MemoryBIO(), out, server_hostname=API)
+                with self.assertRaises(ssl.SSLWantReadError):
+                    hello.do_handshake()
+                s.sendall(out.read())
+                self.assertTrue(s.recv(65536))  # the certificate, and no answer to it
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+                s.close()
+                time.sleep(0.3)
+                got = self.talk(self.tls(ca=self.up_cert, name=None),
+                                b"GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                self.assertTrue(got.startswith(b"HTTP/1.1 204"), got)
+        self.tls()  # used up
 
     def test_what_is_no_tunnel_is_refused(self):
         self.assertEqual(self.raw("GET http://example.com/ HTTP/1.1")[0], 405)

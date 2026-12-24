@@ -328,8 +328,9 @@ class TLSServer(ThreadingHTTPServer):
                     _inflight[0] -= 1
         try:
             s = (self._api_ctx if by_connect else self._ctx).wrap_socket(sock, server_side=True)
-        except ssl.SSLError as e:
-            if by_connect and "ALERT" in str(e).upper():
+        except OSError:
+            # Claude Code sends no TLS alert when it does not trust our certificate, it just drops the connection
+            if by_connect:
                 cc_strip_connect.refused()
             raise
         s.settimeout(None)
