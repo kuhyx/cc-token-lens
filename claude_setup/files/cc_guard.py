@@ -36,7 +36,9 @@ def main() -> int:
         reason = pre_read(inp)
     elif ev == "PreToolUse" and tool == "Bash":
         reason = pre_git(str(inp.get("command", "")), event.get("cwd", ""))
-    if reason:
+    if isinstance(reason, dict):  # not refused: the call goes on, rewritten
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **reason}}))
+    elif reason:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}))
     elif ev == "PreToolUse" and tool == "Bash":

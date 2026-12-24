@@ -58,6 +58,31 @@ class Guard(unittest.TestCase):
         out = self.hook("PreToolUse", "Read", {"file_path": self.write("wide.md", 100, width=200)})
         self.assertIn("100 lines", out["permissionDecisionReason"])
 
+    def tool_result(self, lines, width):
+        os.makedirs(os.path.join(self.work, "tool-results"), exist_ok=True)
+        return self.write(os.path.join("tool-results", "b1.txt"), lines, width=width)
+
+    def test_long_tool_output_read_is_shortened_not_denied(self):
+        """A refusal cost a call each time (33 on 2026-12-24): the lines that fit are shown, with where to go on."""
+        p = self.tool_result(100, 194)  # 200 bytes a line: 40 fit in 8000
+        out = self.hook("PreToolUse", "Read", {"file_path": p})
+        self.assertNotIn("permissionDecision", out)
+        self.assertEqual(out["updatedInput"], {"file_path": p, "limit": 40})
+        self.assertIn("lines 1-40 of 100", out["additionalContext"])
+        self.assertIn("offset=41", out["additionalContext"])
+        out = self.hook("PreToolUse", "Read", {"file_path": p, "offset": 41})
+        self.assertEqual(out["updatedInput"], {"file_path": p, "offset": 41, "limit": 40})
+        self.assertIn("lines 41-80 of 100", out["additionalContext"])
+
+    def test_tail_of_a_long_tool_output_that_fits_reads_as_asked(self):
+        p = self.tool_result(100, 194)
+        self.assertIsNone(self.hook("PreToolUse", "Read", {"file_path": p, "offset": 90}))
+
+    def test_long_tool_output_of_one_giant_line_is_denied(self):
+        out = self.hook("PreToolUse", "Read", {"file_path": self.tool_result(1, 9000)})
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("persisted tool output", out["permissionDecisionReason"])
+
     def test_transcript_read_denied(self):
         p = self.write("t.jsonl", 100, width=100)
         out = self.hook("PreToolUse", "Read", {"file_path": p})
