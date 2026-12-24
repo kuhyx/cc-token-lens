@@ -126,10 +126,27 @@ def _update_pending(present, unmatched):
              f"(all ever seen: {PENDING_LOG})")
 
 
+CONNECT_S = 30
+# After a Wi-Fi switch the old connection looks open but is dead. The client only sees 127.0.0.1, so notice it here,
+# within 30 s: keepalive while waiting for an answer, TCP_USER_TIMEOUT (Linux) while sending.
+DEAD_PEER = (("TCP_KEEPIDLE", 15), ("TCP_KEEPINTVL", 5), ("TCP_KEEPCNT", 3), ("TCP_USER_TIMEOUT", 30000))
+
+
+class _Upstream(http.client.HTTPSConnection):
+    def connect(self):
+        self.timeout = CONNECT_S  # TCP connect and TLS handshake
+        super().connect()
+        self.sock.settimeout(600)  # a slow answer is fine
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for name, value in DEAD_PEER:
+            if hasattr(socket, name):
+                self.sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), value)
+
+
 def _conn():
     c = getattr(_tls, "c", None)
     if c is None:
-        c = _tls.c = http.client.HTTPSConnection(UPSTREAM_HOST, UPSTREAM_PORT, context=_up_ctx, timeout=600)
+        c = _tls.c = _Upstream(UPSTREAM_HOST, UPSTREAM_PORT, context=_up_ctx)
     return c
 
 
@@ -236,7 +253,8 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(b"0\r\n\r\n")
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ssl.SSLError, OSError):
-            _tls.c = None  # client went away mid-stream: drop the half-read upstream conn
+            _tls.c = None  # client or API went away mid-stream: drop the half-read upstream conn
+            self.close_connection = True  # and the client's, or it waits for the rest forever
             try:
                 c.close()
             except Exception:
