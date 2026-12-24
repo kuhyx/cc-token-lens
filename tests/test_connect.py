@@ -4,6 +4,7 @@ import gzip
 import http.server
 import json
 import os
+import select
 import shutil
 import socket
 import ssl
@@ -153,10 +154,22 @@ class Connect(unittest.TestCase):
             got += t.recv(4096)
         self.assertTrue(got.startswith(b"HTTP/1.1 101"), got)
         big = os.urandom(3_000_000)  # more than one pump buffer
-        threading.Thread(target=t.sendall, args=(big,), daemon=True).start()
-        back = b""
-        while len(back) < len(big):
-            back += t.recv(1 << 20)
+        back, left = b"", memoryview(big)
+        t.setblocking(False)  # one thread for both ways: an SSLSocket is not safe in two
+        end = time.monotonic() + 60
+        while len(back) < len(big) and time.monotonic() < end:
+            idle = True
+            try:
+                if left:
+                    left, idle = left[t.send(left[:65536]):], False
+            except (ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                pass
+            try:
+                back, idle = back + t.recv(1 << 20), False
+            except (ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                pass
+            if idle:
+                select.select([t], [t] if left else [], [], 0.05)
         self.assertEqual(back, big)
 
     def test_other_hosts_are_a_blind_tunnel(self):
