@@ -136,7 +136,7 @@ def cap_agents(transcript: Path) -> None:
 
 def auto_continue(event: dict, transcript: Path, model: str) -> str:
     """Write the handoff and start the continuation; returns the user-facing note."""
-    from cc_continue_transcript import work_dir
+    from cc_continue_transcript import start_dir, work_dir
     cwd = work_dir(transcript, event.get("cwd") or "")  # not the handoff dir a last cd went to
     headless = os.environ.get("CC_CONTINUE_HANDOFF_DIR")
     if headless:  # a headless runner (the release pipeline) continues the work itself: no terminal tab
@@ -169,7 +169,8 @@ def auto_continue(event: dict, transcript: Path, model: str) -> str:
             p.unlink()
     cap_agents(transcript)
     path = handoff.write(transcript, cwd, event.get("prompt") or "", None, stopped_call(event))
-    cmd = [sys.executable, str(HERE / "cc_continue_launch.py"), str(path), str(cwd), "--transcript", str(transcript)]
+    cmd = [sys.executable, str(HERE / "cc_continue_launch.py"), str(path), start_dir(transcript, str(cwd)),
+           "--transcript", str(transcript)]
     if model:
         cmd += ["--model", model]
     pid = None if WINDOWS else __import__("cc_continue_routes").session_pid()  # route inplace ends it

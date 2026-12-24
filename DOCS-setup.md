@@ -191,6 +191,8 @@ At the cap, the hook takes three steps.
    After `CC_CONTINUE_SUBAGENT_WAIT` seconds (900 by default), it kills the old `claude`.
    Then it starts the command `claude "Implement <handoff>"` in a new tab or window.
    It keeps the same folder and the same model.
+   In a folder that Claude Code does not trust yet, it would ask you first, and wait.
+   So the hook then picks the folder where the old session began, and never grants trust.
    The hand-off file tells how each agent came to an end.
    While it waits, a pop-up tells you so.
    A second pop-up tells you where the new session opened.

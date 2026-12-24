@@ -3,7 +3,9 @@ what the user typed, and one line per tool call."""
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 MAX_CMD = 100            # command text kept for a Bash call that changes something
@@ -117,6 +119,38 @@ def work_dir(transcript: Path, current: str, _depth: int = 0, _before: str = "")
         if found != Path.home() or not current:
             return found
     return Path(current) if current else Path.home()
+
+
+def start_dir(transcript: Path, cwd: str) -> str:
+    """The folder the next session starts in: `cwd`, or this session's own start folder when `cwd` would ask.
+
+    Claude Code asks "Trust this repository?" (first choice "No, exit") in a folder it does not know, and nobody
+    answers that for a session that starts by itself. 2026-12-24: a session had cd'd into a worktree of another
+    repository; its continuation sat at that question, and kuhy saw a card that waited for no reason. Trust is
+    the user's to give, so nothing is written here. The handoff still names the folder the work is in."""
+    if trusted(cwd):
+        return cwd
+    try:
+        first = next((r["cwd"] for r in records(transcript) if isinstance(r.get("cwd"), str)), cwd)
+    except OSError:
+        return cwd
+    return first if Path(first).is_dir() else cwd
+
+
+def trusted(folder: str) -> bool:
+    """Whether Claude Code starts in `folder` with no question; True also when its config does not say.
+
+    In git (a worktree too) it goes by the repository's main checkout."""
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    try:
+        projects = json.loads(((Path(base) if base else Path.home()) / ".claude.json").read_text(encoding="utf-8"))["projects"]
+        git = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=10, check=False).stdout.strip()
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return True
+    root = Path(git or folder)
+    entry = projects.get((root.parent if root.name == ".git" else root).as_posix())
+    return isinstance(entry, dict) and entry.get("hasTrustDialogAccepted") is True
 
 
 def _predecessor(transcript: Path):
