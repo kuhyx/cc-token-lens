@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILES = os.path.join(ROOT, "claude_setup", "files")
@@ -20,7 +21,8 @@ def free_port():
 
 def fake_home():
     """A temp dir plus the environment that makes every tool treat it as ~."""
-    home = tempfile.mkdtemp(prefix="cctl-home-")
+    # realpath: macOS links /var to /private/var, and a Windows temp dir can be a short name (RUNNER~1)
+    home = os.path.realpath(tempfile.mkdtemp(prefix="cctl-home-"))
     env = dict(os.environ, HOME=home, USERPROFILE=home, XDG_CONFIG_HOME=os.path.join(home, ".config"),
                XDG_CACHE_HOME=os.path.join(home, ".cache"), APPDATA=os.path.join(home, "AppData", "Roaming"),
                SHELL="/bin/bash", CC_STRIP_HANDOFF_WAIT="0")
@@ -33,6 +35,13 @@ def fake_home():
     # the real desktop. Not in the fake home: a detached launcher notifies after the test removed that.
     env["PATH"] = SHIMS + os.pathsep + env.get("PATH", "")
     return home, env
+
+
+def at_home(home):
+    """A started patch that makes Path.home() of this process `home`: HOME, and USERPROFILE on Windows."""
+    patch = mock.patch.dict(os.environ, HOME=home, USERPROFILE=home)
+    patch.start()
+    return patch
 
 
 def run(args, env, **kw):

@@ -120,11 +120,12 @@ class Running(Isolated):
 
     @unittest.skipIf(os.name == "nt", "no process tree on Windows")
     def test_the_claude_pid_is_the_nearest_claude_ancestor(self):
-        fake = os.path.join(self.home, "claude")  # a python named claude, whose child asks
-        os.symlink(sys.executable, fake)
+        fake = os.path.join(self.home, "claude")  # a script named claude, whose child asks (macOS renames a linked python)
         child = f"import sys; sys.path.insert(0, {FILES!r}); import cc_continue_agents as a; print(a.claude_pid())"
-        parent = f"import os, subprocess, sys; print(os.getpid()); sys.stdout.flush(); subprocess.run([{sys.executable!r}, '-c', {child!r}])"
-        mine, found = subprocess.run([fake, "-c", parent], capture_output=True, text=True, timeout=30).stdout.split()
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\necho $$\n"$@"\nexit 0\n')
+        os.chmod(fake, 0o755)
+        mine, found = subprocess.run([fake, sys.executable, "-c", child], capture_output=True, text=True, timeout=30).stdout.split()
         self.assertEqual(mine, found)
         self.assertTrue(ag.is_claude("claude", "claude --model x"))
         self.assertTrue(ag.is_claude("node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"))

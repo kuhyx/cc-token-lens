@@ -203,6 +203,7 @@ class Parts(unittest.TestCase):
         lb.save(os.path.join(d, "budget.json"), {**st, "tell": False})
         self.assertNotIn("over its budget", hook("s3"))
 
+    @unittest.skipIf(os.name == "nt", "the fake systemctl is an sh script")
     def test_timer_on_and_off(self):
         home, env = fake_home()
         _, log, env = fake_bin(env)

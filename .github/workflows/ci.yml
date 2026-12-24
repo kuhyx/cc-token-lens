@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 5
     container: python:3.9-slim
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq openssl git >/dev/null
+      - run: apt-get update -qq && apt-get install -y -qq openssl git procps >/dev/null
       - uses: actions/checkout@v4
       - run: python -m unittest discover -s tests -v
 

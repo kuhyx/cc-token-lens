@@ -9,7 +9,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
-from helpers import FILES, fake_home  # noqa: E402
+from helpers import FILES, at_home, fake_home  # noqa: E402
 
 sys.path.insert(0, FILES)
 import cc_continue_status as status  # noqa: E402
@@ -57,12 +57,12 @@ class Successor(unittest.TestCase):
 
     def test_note_names_the_session_or_falls_back(self):
         self.assertIn("already continuing in a new session (route x)", status.already_note(status.Path(self.first), "route x"))
-        os.environ["HOME"], home = self.home, os.environ.get("HOME", "")
+        patch = at_home(self.home)
         try:
             session(os.path.join(self.home, ".claude", "projects", "a", "s1.jsonl"), f"Implement {self.first}", "/work")
             note = status.already_note(status.Path(self.first), "waiting for 8 background agents")
         finally:
-            os.environ["HOME"] = home
+            patch.stop()
         self.assertIn("claude --resume s1", note)
         self.assertIn("cd /work", note)
         self.assertNotIn("waiting", note)

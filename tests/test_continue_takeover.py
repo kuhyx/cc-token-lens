@@ -3,13 +3,15 @@ the wrapper learned route inplace). The launcher stops the shell, ends the old c
 that terminal, and resumes the shell when it exits."""
 import json
 import os
-import pty
 import select
 import shutil
 import subprocess
 import sys
 import time
 import unittest
+
+if sys.platform.startswith("linux"):
+    import pty  # does not import on Windows
 
 sys.path.insert(0, os.path.dirname(__file__))
 import test_continue as tc  # noqa: E402

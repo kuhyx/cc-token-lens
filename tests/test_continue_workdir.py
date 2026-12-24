@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(__file__))
-from helpers import FILES, fake_home, run  # noqa: E402
+from helpers import FILES, at_home, fake_home, run  # noqa: E402
 from test_continue import FAKE_CLAUDE, GATE, TERMINAL_VARS, transcript  # noqa: E402
 
 sys.path.insert(0, FILES)
@@ -20,7 +20,7 @@ import cc_continue_transcript as tr  # noqa: E402
 class Folders(unittest.TestCase):
     def setUp(self):
         self.home, self.env = fake_home()
-        self.old_home, os.environ["HOME"] = os.environ.get("HOME", ""), self.home  # Path.home() is the fake one
+        self.patch = at_home(self.home)
         self.handoffs = os.path.join(self.home, ".claude", "handoff")
         self.work = os.path.join(self.home, "src", "proj")
         for d in (self.handoffs, self.work):
@@ -28,7 +28,7 @@ class Folders(unittest.TestCase):
         self.tr = Path(self.home, "sess.jsonl")
 
     def tearDown(self):
-        os.environ["HOME"] = self.old_home
+        self.patch.stop()
         shutil.rmtree(self.home, ignore_errors=True)
 
     def write(self, *cwds, sidechain_last=None):

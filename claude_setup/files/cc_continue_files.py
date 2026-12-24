@@ -1,12 +1,15 @@
 """Files beside a handoff (cc_continue_handoff.py): the chain's prompts in full, and which files the work wrote."""
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime
 from pathlib import Path
 
 MAX_FILES = 12           # newest files the session wrote
-PATH_RE = re.compile(r"(?:~(?=/)|(?<![\w.])/)[\w@.+\-/]*\w")  # an absolute or ~/ path inside a command or its output
+# an absolute or ~/ path inside a command or its output (on Windows also C:\x and C:/x)
+DRIVE = r"(?<![\w.])[A-Za-z]:[\\/][\w@.+\-/\\~]*\w|" if os.name == "nt" else ""
+PATH_RE = re.compile(DRIVE + r"(?:~(?=/)|(?<![\w.])/)[\w@.+\-/]*\w")
 HOME_RE = re.compile(r"Path\.home\(\)\s*/\s*[\"']([^\"']+)[\"']")  # Path.home() / ".claude/x" in an inline script
 HANDOFF_DIR = Path.home() / ".claude" / "handoff"
 SECTION_FILES = "## Files this work wrote (on disk now, newest last)"
