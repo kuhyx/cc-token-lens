@@ -8,6 +8,7 @@ jobs:
   test:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +34,7 @@ jobs:
   oldest-python:
     name: python:3.9 container (oldest supported)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     container: python:3.9-slim
     steps:
       - run: apt-get update -qq && apt-get install -y -qq openssl git >/dev/null
@@ -42,6 +44,7 @@ jobs:
   arch:
     name: archlinux / system Python
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     container: archlinux:latest
     steps:
       - run: pacman -Syu --noconfirm --needed python openssl nodejs npm git
