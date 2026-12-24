@@ -13,6 +13,7 @@ from helpers import FILES, fake_home, run  # noqa: E402
 
 sys.path.insert(0, FILES)
 import cc_asks  # noqa: E402
+import cc_asks_after  # noqa: E402
 import cc_continue_handoff as handoff  # noqa: E402
 
 ASKS = os.path.join(FILES, "cc_asks.py")
@@ -84,6 +85,19 @@ class Asks(unittest.TestCase):
         cc_asks.sync("aaaa1111-x", self.tr, self.repo)
         texts = [e["text"] for e in cc_asks.load(type(self.old)(self.file()))]
         self.assertEqual(texts, ["two", "three"])
+
+    @unittest.skipIf(os.name == "nt", "sh commands")
+    def test_after_closes_the_ask_when_the_background_check_passes_and_says_why_when_not(self):
+        cc_asks.add("s1", self.repo, ["run the long check", "run the bad check"])
+        path = cc_asks.asks_file(self.repo)
+        good, bad = [e["id"] for e in cc_asks.load(path)]
+        log = os.path.join(self.home, "check.log")
+        self.assertEqual(cc_asks_after.finish(good, self.repo, log, ["true"]), 0)
+        self.assertEqual(cc_asks_after.finish(bad, self.repo, log, ["false"]), 1)
+        left = cc_asks.load(path)
+        self.assertEqual([e["id"] for e in left], [bad])
+        self.assertIn("exit 1", left[0]["waiting"])
+        self.assertEqual(cc_asks_after.after("nosuch", self.repo, log, ["true"]), 1)
 
     def test_wait_marks_and_the_chain_owns_its_predecessors_asks(self):
         old_tr = os.path.join(self.home, "bbbb2222-y.jsonl")

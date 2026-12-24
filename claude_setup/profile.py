@@ -92,7 +92,7 @@ COMPONENTS = {
             "ANTHROPIC_BASE_URL": "https://127.0.0.1:{port}",
             "NODE_EXTRA_CA_CERTS": "{trust_pem}",
         },
-        "hooks": {"UserPromptSubmit": "{python} {hook}"},
+        "hooks": {"UserPromptSubmit": "{python} -S -s {hook}"},
     },
     "prompts": {
         "summary": "cut built-in prompt text (removed sentences, no git instructions, no CLAUDE.md, no attribution)",
@@ -139,11 +139,11 @@ COMPONENTS = {
                    "notes whole-file rewrites and files growing past 15 KB (~5k tokens), denies a git commit/push carrying a file over "
                    "15 KB; inline Bash output capped at 8000 chars",
         "settings": {"bashOutputMaxChars": 8000},
-        "hooks": {"PreToolUse": "{python} {guard}", "PostToolUse": "{python} {guard}"},
+        "hooks": {"PreToolUse": "{python} -S -s {guard}", "PostToolUse": "{python} -S -s {guard}"},
     },
     "continue": {
         "summary": "stop at 150k context and continue in a fresh session in a new terminal tab (no tokens spent)",
-        "hooks": {"UserPromptSubmit": "{python} {gate}", "PreToolUse": "{python} {gate}"},
+        "hooks": {"UserPromptSubmit": "{python} -S -s {gate}", "PreToolUse": "{python} -S -s {gate}"},
     },
 }
 

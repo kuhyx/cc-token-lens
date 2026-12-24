@@ -207,7 +207,8 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
                 _write_file(m, os.path.join(SCRIPTS, name), src=os.path.join(FILES, name), link=link, mode=0o644)
         if c == "continue":
             for name in CONTINUE_FILES:
-                _write_file(m, os.path.join(SCRIPTS, name), src=os.path.join(FILES, name), link=link, mode=0o755)
+                _write_file(m, os.path.join(SCRIPTS, name), src=os.path.join(FILES, name), link=link,
+                            mode=0o644 if name in GUARD_MODULES else 0o755)  # the guard's shared file: one mode
         for k, v in spec.get("env", {}).items():
             set_key("settings", ["env", k], _fill(v, port))
         for k, v in spec.get("settings", {}).items():
@@ -228,6 +229,11 @@ def install(comps, port=47823, link=False, use_service=True, log=print):
         for ev, cmd in spec.get("hooks", {}).items():
             cmd = _fill(cmd, port)
             groups = settings.setdefault("hooks", {}).setdefault(ev, [])
+            for old in m["hooks_added"]:  # an earlier version's command for the same script: put this one's in its place
+                if old["event"] == ev and old["command"] != cmd and _hook_script(old["command"]) == _hook_script(cmd):
+                    for h in (h for g in groups for h in g.get("hooks", []) if h.get("command") == old["command"]):
+                        h["command"] = cmd
+                    old["command"] = cmd
             if not _has_hook(settings, ev, _hook_script(cmd)):
                 group = {"hooks": [{"type": "command", "command": cmd}]}
                 if ev in ("PreToolUse", "PostToolUse"):

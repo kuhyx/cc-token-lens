@@ -12,7 +12,8 @@ So `<repo>/.claude/asks.md` (out of git: .git/info/exclude) holds every prompt o
 reads on in the transcript (queued messages) from the Stop hook and the handoff; a recorded prompt is never
 added twice (~/.claude/cache/asks/<session>.json). hooks/done_ask_stop.py lists the open asks of this session
 and those it continues; the session removes one when done (`cc_asks.py done <id>`) or marks one only kuhy
-can unblock (`cc_asks.py wait <id> "why"`). The handoff lists them too.
+can unblock (`cc_asks.py wait <id> "why"`), or hands a long check to a detached run that closes it on a pass
+(`cc_asks.py after <id> <log> -- <cmd>`: no session waits on an e2e or a deploy). The handoff lists them too.
 Not recorded: task notifications, Stop hook feedback, a handoff's "Implement <file>". Board sessions
 (TODOIMPL_RUN_DIR), headless runs and CC_ASKS=0 are left alone; every error fails open.
 """
@@ -22,12 +23,12 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cc_asks_repo import exclude, root  # noqa: E402
 from cc_continue_transcript import NOISE  # noqa: E402
 
 try:
@@ -51,36 +52,8 @@ def active(env: dict | None = None) -> bool:
             and env.get("CLAUDE_CODE_ENTRYPOINT", "cli") == "cli")
 
 
-def root(cwd: str | Path) -> Path:
-    """The git top level of `cwd`, else `cwd` itself."""
-    try:
-        out = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"], capture_output=True,
-                             text=True, timeout=5, check=False)
-        if out.returncode == 0 and out.stdout.strip():
-            return Path(out.stdout.strip())
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return Path(cwd)
-
-
 def asks_file(cwd: str | Path) -> Path:
     return root(cwd) / NAME
-
-
-def _exclude(top: Path) -> None:
-    """Keep the file out of git without touching the repo's .gitignore."""
-    try:
-        out = subprocess.run(["git", "-C", str(top), "rev-parse", "--git-common-dir"], capture_output=True,
-                             text=True, timeout=5, check=False)
-        if out.returncode != 0:
-            return
-        ex = (top / out.stdout.strip()) / "info" / "exclude"
-        have = ex.read_text() if ex.exists() else ""
-        if f"/{NAME}*" not in have.split("\n"):  # the file and its .tmp
-            ex.parent.mkdir(parents=True, exist_ok=True)
-            ex.write_text(have + ("" if have.endswith("\n") or not have else "\n") + f"/{NAME}*\n")
-    except (OSError, subprocess.SubprocessError):
-        pass
 
 
 def clean(text: str) -> str:
@@ -212,7 +185,7 @@ def add(session: str, cwd: str | Path, texts: list[str], when: float | None = No
             save(path, entries)
         st["keys"] = sorted(seen | {k for k, _ in new})
         _state_file(session).write_text(json.dumps(st))
-    _exclude(root(cwd))
+    exclude(root(cwd), NAME)
     _index(path)
     return [k[:6] for k, _ in new]
 
@@ -360,13 +333,23 @@ def hook() -> int:
     return 0
 
 
+USAGE = "usage: cc_asks.py done <id>... | wait <id> <why> | after <id> <log> -- <cmd>... | list | hook"
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
-        print("usage: cc_asks.py done <id>... | wait <id> <why> | list | hook")
+        print(USAGE)
         return 0 if argv else 2
     cmd, rest = argv[0], argv[1:]
     if cmd == "hook":
         return hook()
+    if cmd in ("after", "_finish") and "--" in rest and rest.index("--") == 2 and len(rest) > 3:
+        import cc_asks_after as background
+        run = background.after if cmd == "after" else background.finish
+        code = run(rest[0], os.getcwd(), rest[1], rest[3:])
+        if cmd == "after":
+            print(f"after: {rest[0]}" + (" (in the background)" if code == 0 else "; not found"))
+        return code
     if cmd == "list":
         path = asks_file(os.getcwd())
         print(f"{path}:\n{summary(load(path)) or '(none open)'}")
@@ -376,7 +359,7 @@ def main(argv: list[str]) -> int:
     elif cmd == "wait" and len(rest) >= 2:
         found = change(rest[:1], os.getcwd(), " ".join(rest[1:]))
     else:
-        print("usage: cc_asks.py done <id>... | wait <id> <why> | list | hook", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     missing = [i for i in (rest if cmd == "done" else rest[:1]) if i not in found]
     print(f"{cmd}: {' '.join(found) or '-'}" + (f"; not found: {' '.join(missing)}" if missing else ""))

@@ -9,11 +9,11 @@ It prints nothing unless a rule fires, so normal requests carry no extra tokens.
                       rewrites and files grown past 15000 bytes
   cc_guard_common.py  what they share: text or binary, size, exemptions
 
+  cc_hook_fast.py     reads the event without the slow imports; may_fire() below then settles nearly every
+                      call in about 10 ms, and only a call some rule may fire on loads the rules
+
 CC_GUARD=0 turns the hook off. Any internal error exits 0 (fail open).
 """
-from __future__ import annotations
-
-import json
 import os
 import sys
 
@@ -21,16 +21,44 @@ import sys
 sys.path[:0] = dict.fromkeys([os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))])
 
 
+def limit(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def may_fire(ev: str, tool: str, inp: dict) -> bool:
+    """False when no rule can have anything to say on this call: judged by the words of a command and the size
+    of a file, never narrower than the rules themselves."""
+    from cc_hook_fast import size
+    if tool == "Bash":
+        command = str(inp.get("command", ""))
+        git = ev == "PreToolUse" and "git" in command and ("commit" in command or "push" in command)
+        return git or "<<" in command  # a heredoc: its targets before and after
+    if tool not in ("Read", "Edit") or not inp.get("file_path"):
+        return False
+    big = size(os.path.expanduser(inp["file_path"]))
+    if ev == "PreToolUse":
+        return tool == "Read" and not inp.get("limit") and big > min(limit("CC_GUARD_QUERY_BYTES", 8000),
+                                                                     limit("CC_GUARD_READ_BYTES", 15000))
+    return tool == "Edit" and big > limit("CC_GUARD_MAX_CHARS", 15000)
+
+
 def main() -> int:
     if os.environ.get("CC_GUARD") == "0":
         return 0
     # imported here, inside the fail-open try: a missing module must not break the session
+    from cc_hook_fast import read_event
+    event = read_event()
+    ev, tool = event.get("hook_event_name"), event.get("tool_name")
+    inp = event.get("tool_input") or {}
+    if not may_fire(ev, tool, inp):
+        return 0
+    import json
     from cc_guard_git import pre_git
     from cc_guard_read import pre_read
     from cc_guard_writes import once, post, pre_bash
-    event = json.load(sys.stdin)
-    ev, tool = event.get("hook_event_name"), event.get("tool_name")
-    inp = event.get("tool_input") or {}
     reason = ""
     if ev == "PreToolUse" and tool == "Read":
         reason = pre_read(inp)

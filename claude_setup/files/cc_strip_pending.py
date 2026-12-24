@@ -9,7 +9,13 @@ short versions at once, before its task (the user's standing order), and tells t
 over the token budget (budget.json next to it, from lens_budget.py). Prints nothing otherwise: costs 0 tokens.
 Env (tests): CC_STRIP_PENDING=<pending.json path>.
 """
-import hashlib, json, os, sys
+import os, sys
+
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), os.path.expanduser("~/.claude/scripts")]
+try:
+    from cc_hook_fast import loads  # the prompt waits for this hook: no slow import while there is nothing to tell
+except ImportError:  # only the proxy is installed
+    from json import loads
 
 PENDING = os.environ.get("CC_STRIP_PENDING") or os.path.expanduser("~/.claude/cache/cc_strip_proxy/pending.json")
 TOLD = PENDING + ".told"  # "<session_id> <pending hash>" lines: one note per session per change
@@ -51,7 +57,7 @@ def over_budget():
 def load(path):
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            return loads(f.read())
     except (OSError, ValueError):
         return {}
 
@@ -61,8 +67,12 @@ def main():
         return  # claude -p / SDK runs: no one to tell, and it would change scripted output
     if os.environ.get("CC_TOKEN_LENS_PROBE"):
         return  # the budget's own measurement: this note is not part of what it measures
+    found = [note for note in (unshortened(), over_budget()) if note]
+    if not found:
+        return
+    import hashlib, json
     try:
-        sid = json.load(sys.stdin).get("session_id") or ""
+        sid = loads(sys.stdin.read()).get("session_id") or ""
     except ValueError:
         sid = ""
     try:
@@ -71,9 +81,9 @@ def main():
     except OSError:
         told = []
     notes = []
-    for note in (unshortened(), over_budget()):
+    for note in found:
         key = f"{sid} {hashlib.sha256(note.encode()).hexdigest()[:12]}"
-        if note and key not in told:
+        if key not in told:
             notes.append(note)
             with open(TOLD, "a") as f:
                 f.write(key + "\n")

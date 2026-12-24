@@ -4,6 +4,7 @@ Throw-away HOME; on the systemd path a fake `systemctl` (helpers.fake_bin) recor
 so the real user manager is never asked to do anything. A real proxy is started on a free port
 (the first install's `ensure`) and stopped again by `setup uninstall` in tearDown.
 """
+import json
 import os
 import shutil
 import sys
@@ -46,6 +47,25 @@ class Reinstall(unittest.TestCase):
         r, out = self.install("--no-service")
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(changes(before, snapshot(self.home, self.skip)), [])  # no backup, no rewrite, no manifest save
+
+    def test_an_install_of_an_older_version_gets_its_hook_commands_updated_in_place(self):
+        """The lean flags came on 2026-12-24: a hook of ours is known by its script, so without this it kept the slow one."""
+        self.install("--no-service")
+        settings = os.path.join(self.home, ".claude", "settings.json")
+        manifest = os.path.join(self.home, ".claude", "cc-token-lens", "install.json")
+        now = {}
+        for path in (settings, manifest):
+            with open(path, encoding="utf-8") as f:
+                now[path] = f.read()
+            self.assertIn(" -S -s ", now[path])
+            write(path, now[path].replace(" -S -s ", " "))
+        r, out = self.install("--no-service")
+        self.assertEqual(r.returncode, 0, out)
+        for path, text in now.items():
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(json.loads(f.read()).get("hooks"), json.loads(text).get("hooks"))
+                f.seek(0)
+                self.assertEqual(f.read().count(" -S -s "), text.count(" -S -s "))
 
     @unittest.skipUnless(sys.platform.startswith("linux") and os.name != "nt", "systemd path, sh fakes")
     def test_repeat_install_leaves_a_running_unit_alone(self):
