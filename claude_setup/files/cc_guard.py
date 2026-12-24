@@ -56,13 +56,12 @@ def main() -> int:
     if not may_fire(ev, tool, inp):
         return 0
     import json
-    from cc_guard_git import pre_git
-    from cc_guard_read import pre_read
-    from cc_guard_writes import once, post, pre_bash
-    reason = ""
+    reason = ""  # each rule is loaded only for the call it judges: together they cost 25 ms more
     if ev == "PreToolUse" and tool == "Read":
+        from cc_guard_read import pre_read
         reason = pre_read(inp)
-    elif ev == "PreToolUse" and tool == "Bash":
+    elif ev == "PreToolUse" and tool == "Bash" and "git" in str(inp.get("command", "")):
+        from cc_guard_git import pre_git
         reason = pre_git(str(inp.get("command", "")), event.get("cwd", ""))
     if isinstance(reason, dict):  # not refused: the call goes on, rewritten
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **reason}}))
@@ -70,8 +69,11 @@ def main() -> int:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}))
     elif ev == "PreToolUse" and tool == "Bash":
-        pre_bash(event)
+        if "<<" in str(inp.get("command", "")):
+            from cc_guard_writes import pre_bash
+            pre_bash(event)
     elif ev == "PostToolUse":
+        from cc_guard_writes import once, post
         notes = once(event, post(event))
         if notes:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse",

@@ -4,8 +4,6 @@ from __future__ import annotations
 import functools
 import os
 import re
-import subprocess
-import tempfile
 from pathlib import Path
 
 BINARY_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".pdf", ".ipynb"}
@@ -47,6 +45,7 @@ def repo_top(path: Path) -> Path | None:
 
 @functools.lru_cache(maxsize=None)
 def origin_url(top: Path) -> str:
+    import subprocess  # slow to load, and few calls get here
     try:
         r = subprocess.run(["git", "-C", str(top), "config", "--get", "remote.origin.url"],
                            capture_output=True, text=True, timeout=10)
@@ -65,6 +64,7 @@ def foreign_repo(path: Path) -> bool:
 
 
 def size_exempt(path: Path) -> bool:
+    import tempfile
     s = path.as_posix()
     tmp = {Path(tempfile.gettempdir()).as_posix(), "/tmp", "/var/tmp"}
     return (os.environ.get("CC_GUARD_SIZE") == "0" or path.name in SIZE_SKIP_NAMES or foreign_repo(path)
