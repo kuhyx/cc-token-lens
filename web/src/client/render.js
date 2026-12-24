@@ -31,7 +31,7 @@ function renderHero(m) {
   $("sentence").innerHTML = `Your Claude Code session spends ${bits.join(", ")} — in total <b>${fmt(m.total)}</b> tokens, every time a new session starts.`;
   // donut
   const R = 85, C = 2 * Math.PI * R;
-  let off = 0, svg = `<circle cx="110" cy="110" r="${R}" fill="none" stroke="#1b2333" stroke-width="30"/>`;
+  let off = 0, svg = `<circle cx="110" cy="110" r="${R}" fill="none" style="stroke:var(--border)" stroke-width="30"/>`;
   for (const c of m.cats) {
     const len = m.total ? (c.tok / m.total) * C : 0;
     if (len < 0.5) continue;
@@ -53,8 +53,8 @@ function renderCats(m) {
     return `<div class="card cat" style="--c:${col}">
       <div class="cathead"><i></i><h3>${esc(CATS[c.id].name)}</h3><b>${fmt(c.tok)}</b></div>
       <div class="catpct">${(100 * c.tok / (m.total || 1)).toFixed(1)}% of the request</div>
-      <ul>${items.slice(0, 14).map((x) => `<li data-i="${x.i}" title="${esc(x.note || x.where)}">
-          <span class="lab">${esc(x.label)}${x.zero ? ' <em>sent, not in context</em>' : ""}</span>
+      <ul>${items.slice(0, 14).map((x) => `<li class="list-row" data-i="${x.i}" title="${esc(x.note || x.where)}">
+          <span class="lab">${esc(x.label)}${x.zero ? ' <em class="pill">sent, not in context</em>' : ""}</span>
           <span class="bar"><span style="width:${(100 * x.tok / max).toFixed(1)}%"></span></span>
           <span class="num">${fmt(x.tok)}</span></li>`).join("")}
         ${items.length > 14 ? `<li class="more">+ ${items.length - 14} more (${fmt(items.slice(14).reduce((a, x) => a + x.tok, 0))})</li>` : ""}

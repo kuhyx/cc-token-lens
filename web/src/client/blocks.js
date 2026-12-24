@@ -8,9 +8,9 @@ function blockHtml(p) {
   const open = p.cat === "prompt" || p.cat === "claudemd";
   const text = p.isPrompt && !S.prompt ? "(empty — type your prompt above)" : p.text;
   const fx = p.fixed && FIXED[p.fixed];
-  return `<details class="blk" id="blk-${p.i}" style="--c:${col}" ${open ? "open" : ""}>
+  return `<details class="blk card" id="blk-${p.i}" style="--c:${col}" ${open ? "open" : ""}>
     <summary><i></i><span class="cat">${esc(CATS[p.cat].name)}</span><span class="lab">${esc(p.label)}</span>
-      ${fx ? `<span class="fixed">${fx.icon || "🔒"} ${esc(fx.badge)}</span>` : ""}
+      ${fx ? `<span class="pill is-warning">${fx.icon || "🔒"} ${esc(fx.badge)}</span>` : ""}
       <span class="where">${esc(p.where)}</span><span class="tok">${p.zero ? "0 · sent, not in context" : (p.exactTok != null ? "" : "≈ ") + fmt(p.tok)}</span></summary>
     <pre>${esc(text)}</pre>${fx ? fixedHtml(fx) : ""}</details>`;
 }

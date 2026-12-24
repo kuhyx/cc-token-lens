@@ -110,12 +110,12 @@ async function showRequest(rid) {
 function groupHtml(g, items) {
   const [tok, share, , basis] = g.values;
   return `<details class="grp" style="--c:${S.colors[g.id]}"><summary><i></i><span class="lab">${esc(g.text)}</span><span class="tok">${esc(tok)}</span><span class="share">${esc(share)}%</span><span class="basis">${esc(basis)}</span><span class="bar"><b style="width:${Math.min(100, +share)}%"></b></span></summary>
-    <ul>${items.map((r) => `<li><button data-group="${esc(g.text)}" data-label="${esc(r.text)}"><span>${esc(r.text)}</span><b>${esc(r.values[0])}</b></button></li>`).join("")}</ul></details>`;
+    <ul>${items.map((r) => `<li><button class="list-row" data-group="${esc(g.text)}" data-label="${esc(r.text)}"><span>${esc(r.text)}</span><b>${esc(r.values[0])}</b></button></li>`).join("")}</ul></details>`;
 }
 
 const BASIS = { measured: "measured", deferred: "deferred: sent, not in context", overhead: "added by the API, measured once" };
 function partHtml(p, i) {
-  return `<details class="blk" data-i="${i}" id="blk-${i}" style="--c:${p.color || "#9aa7bd"}"><summary><i></i><span class="cat">${esc(p.group)}</span><span class="lab">${esc(p.label)}</span><span class="tok">${BASIS[p.kind] ? "" : "≈ "}${fmt(p.tokens)}${BASIS[p.kind] ? " · " + BASIS[p.kind] : ""}</span></summary><pre></pre></details>`;
+  return `<details class="blk card" data-i="${i}" id="blk-${i}" style="--c:${p.color || "#9aa7bd"}"><summary><i></i><span class="cat">${esc(p.group)}</span><span class="lab">${esc(p.label)}</span><span class="tok">${BASIS[p.kind] ? "" : "≈ "}${fmt(p.tokens)}${BASIS[p.kind] ? " · " + BASIS[p.kind] : ""}</span></summary><pre></pre></details>`;
 }
 
 async function fillText(el) {
@@ -137,7 +137,7 @@ function drawMap() {
   const el = $("treemap"), groups = S.data.rows.filter((r) => !r.parent);
   const num = (r) => +r.values[0].replace(/,/g, "");
   const tiles = squarify(groups.map((g) => ({ v: num(g), g })).sort((a, b) => b.v - a.v), 0, 0, el.clientWidth, el.clientHeight, []);
-  el.innerHTML = tiles.map((t) => `<button class="tile" data-group="${esc(t.g.text)}" title="${esc(t.g.text)}: ${esc(t.g.values[0])} tokens" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--c:${S.colors[t.g.id]}">${t.w > 70 && t.h > 34 ? `<b>${esc(t.g.text)}</b><span>${esc(t.g.values[0])}</span>` : ""}</button>`).join("");
+  el.innerHTML = tiles.map((t) => `<button class="tile bare" data-group="${esc(t.g.text)}" title="${esc(t.g.text)}: ${esc(t.g.values[0])} tokens" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--c:${S.colors[t.g.id]}">${t.w > 70 && t.h > 34 ? `<b>${esc(t.g.text)}</b><span>${esc(t.g.values[0])}</span>` : ""}</button>`).join("");
 }
 
 // ---- wiring -----------------------------------------------------------------

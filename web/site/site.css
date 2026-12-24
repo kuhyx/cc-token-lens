@@ -1,51 +1,51 @@
 /* The browser version's own parts, on top of web/src/styles/app.css. */
-a { color:#8cc4ff; }
+a { color:var(--accent-text); }
 code { overflow-wrap:anywhere; }
 #result { display:flex; flex-direction:column; gap:18px; min-width:0; }
 #result[hidden] { display:none; }
 main > *, #result > * { min-width:0; }
-button, select { min-height:44px; }
-select { width:100%; background:#0b0f18; color:var(--text); border:1px solid #263047; border-radius:10px; padding:8px 10px; font:inherit; }
+select { width:100%; }
 .picks { display:flex; flex-wrap:wrap; gap:10px; }
-#drop.over { border-color:#5aa9ff; background:#14203a; }
-.privacy { margin:12px 0 4px; color:#6ff0b0; }
+/* one-look: the drop target lights up while files are dragged over it */
+#drop.over { outline:2px dashed var(--accent); }
+.privacy { margin:12px 0 4px; }
 .status { margin:8px 0 0; font-weight:600; }
 .status:empty { display:none; }
 .checks { display:flex; flex-wrap:wrap; gap:4px 22px; margin-top:8px; }
-.checks label { display:flex; align-items:center; gap:8px; min-height:44px; }
-.checks input { width:20px; height:20px; }
+.checks label { display:flex; align-items:center; gap:8px; min-height:48px; }
 #reqbox { max-height:300px; overflow:auto; position:relative; }
-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; }
+table { width:100%; font-variant-numeric:tabular-nums; }
 th, td { text-align:right; padding:4px 8px; white-space:nowrap; }
-th { position:sticky; top:0; background:#131a28; color:var(--muted); font-weight:500; font-size:12px; }
+/* one-look: a sticky header needs the card's fill behind it */
+th { position:sticky; top:0; background:var(--surface-1); }
 th.src, td.src { text-align:left; white-space:normal; overflow-wrap:anywhere; }
-tbody tr { cursor:pointer; height:44px; border-top:1px solid var(--line); }
-tbody tr.on { background:#1f2a3e; }
+tbody tr { cursor:pointer; height:48px; }
+/* one-look: the picked row, filled like every picked row (no shared table class) */
+tbody tr.on { background:var(--accent); color:var(--on-fill); }
 #summary p { margin:0 0 8px; }
 #summary p.b { font-weight:700; }
-#summary p.dim { color:var(--muted); font-size:13px; margin:0; }
-.treemap button.tile { min-height:0; padding:4px 6px; text-align:left; overflow:hidden; }
+#summary p.dim { color:var(--text-muted); font-size:13px; margin:0; }
+.treemap .tile { padding:4px 6px; text-align:left; overflow:hidden; }
 #tree { margin-top:14px; }
-.grp { border-top:1px solid var(--line); }
-.grp summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-height:44px; cursor:pointer; padding:6px 0; }
+.grp { border-top:1px solid var(--border); }
+.grp summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-height:48px; cursor:pointer; padding:6px 0; }
 .grp i { width:10px; height:10px; border-radius:3px; background:var(--c); flex:none; }
 .grp .lab { flex:1; min-width:140px; overflow-wrap:anywhere; }
 .grp .tok, .grp .share { font-variant-numeric:tabular-nums; }
-.grp .share, .grp .basis { color:var(--muted); font-size:13px; }
-.grp .bar { flex:0 0 100%; height:4px; background:#1b2333; border-radius:2px; }
+.grp .share, .grp .basis { color:var(--text-muted); font-size:13px; }
+.grp .bar { flex:0 0 100%; height:4px; background:var(--border); border-radius:2px; }
 .grp .bar b { display:block; height:100%; background:var(--c); border-radius:2px; }
 .grp ul { list-style:none; margin:0 0 8px; padding:0 0 0 20px; }
-.grp li button { display:flex; justify-content:space-between; gap:12px; width:100%; text-align:left; background:transparent; border:0; }
+.grp li .list-row { justify-content:space-between; }
 .grp li span { overflow-wrap:anywhere; min-width:0; }
-.blk summary { flex-wrap:wrap; min-height:44px; }
-.blk summary .cat { border:0; white-space:normal; }
+.blk summary { flex-wrap:wrap; min-height:48px; }
+.blk summary .cat { white-space:normal; }
 .blk summary .lab { white-space:normal; overflow-wrap:anywhere; min-width:140px; }
 .blk summary .tok { margin-left:auto; }
 .blk pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 footer { overflow-wrap:anywhere; }
 @media (max-width:700px) {
   header.top, main { padding-left:12px; padding-right:12px; }
-  .card { padding:14px; }
   .more { display:none; }
   th, td { padding:4px; font-size:13px; }
 }

@@ -24,7 +24,7 @@ $("folder").addEventListener("change", () => captureNow(null, true));
 $("mode").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   S.mode = b.dataset.mode;
-  for (const x of $("mode").children) x.classList.toggle("on", x === b);
+  for (const x of $("mode").children) { x.classList.toggle("is-on", x === b); x.setAttribute("aria-pressed", x === b); }
   captureNow(null, true);
 });
 $("expand").onclick = () => document.querySelectorAll(".blk").forEach((d) => (d.open = true));

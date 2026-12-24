@@ -1,4 +1,7 @@
 ---
+import "../styles/tokens.css";
+import "../styles/components-controls.css";
+import "../styles/components-surfaces.css";
 import "../styles/app.css";
 ---
 <!doctype html>
@@ -19,11 +22,11 @@ import "../styles/app.css";
         <p>What Claude Code would send if you pressed <kbd>Enter</kbd> right now</p>
       </div>
     </div>
-    <div class="pill" title="Claude Code is run against a fake API on 127.0.0.1; all other traffic goes to a dead proxy. Nothing reaches Anthropic.">
+    <div class="pill is-success" title="Claude Code is run against a fake API on 127.0.0.1; all other traffic goes to a dead proxy. Nothing reaches Anthropic.">
       <span class="dot"></span> 0 tokens spent · local dry run
     </div>
   </header>
-  <div class="watchbar"><div id="watch" class="watch" title="Settings, CLAUDE.md/AGENTS.md, rules, skills, agents, MCP config, plugins and the Claude Code version are checked every 1.5 s; any change re-captures automatically."><span class="wdot"></span><span id="watchtxt">Watching your Claude Code setup…</span></div></div>
+  <div class="watchbar"><div id="watch" class="watch pill" title="Settings, CLAUDE.md/AGENTS.md, rules, skills, agents, MCP config, plugins and the Claude Code version are checked every 1.5 s; any change re-captures automatically."><span class="wdot"></span><span id="watchtxt">Watching your Claude Code setup…</span></div></div>
   
 
   <main>
@@ -35,19 +38,19 @@ import "../styles/app.css";
       </label>
       <div class="field">
         <span>Mode</span>
-        <div class="seg" id="mode">
-          <button data-mode="interactive" class="on">Interactive</button>
-          <button data-mode="print">claude -p</button>
+        <div class="segmented" id="mode">
+          <button data-mode="interactive" class="is-on" aria-pressed="true">Interactive</button>
+          <button data-mode="print" aria-pressed="false">claude -p</button>
         </div>
       </div>
-      <button id="refresh" class="primary">↻ Re-capture</button>
+      <button id="refresh" class="btn-primary">↻ Re-capture</button>
     </section>
 
-    <section class="card promptcard">
+    <section class="card">
       <textarea id="prompt" rows="3" placeholder="Type the prompt you're about to send… (updates live)"></textarea>
     </section>
 
-    <section id="error" class="card error" hidden></section>
+    <section id="error" class="banner is-danger" hidden></section>
 
     <section class="hero card" id="hero">
       <div class="hero-left">
@@ -85,13 +88,13 @@ import "../styles/app.css";
       </div>
       <p class="muted small">In the order the API reads it: tool definitions → system prompt → messages. This is the real body Claude Code produced, captured locally.</p>
       <div id="blocks"></div>
-      <pre id="raw" class="raw" hidden></pre>
+      <pre id="raw" class="card raw" hidden></pre>
     </section>
 
     <footer id="foot" class="muted small"></footer>
   </main>
 
-  <div id="tip" class="tip" hidden></div>
+  <div id="tip" class="tip card" hidden></div>
   <div id="loading" class="loading" hidden><div class="spinner"></div><span>Running Claude Code against a local fake API…</span></div>
 
   <script>
