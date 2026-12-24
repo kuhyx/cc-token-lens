@@ -9,6 +9,7 @@ from helpers import FILES  # noqa: E402
 
 sys.path.insert(0, FILES)
 from cc_strip_rules import strip_tools  # noqa: E402
+from cc_strip_specs_files import GIT_LINES  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(__file__), "data", "tools-2.1.356.json")
 
@@ -44,6 +45,16 @@ class ToolSpecs(unittest.TestCase):
     def test_new_line_is_sent_verbatim(self):
         t = dict(self.orig["Write"], description=self.orig["Write"]["description"] + "\nA new rule.")
         self.assertIn("A new rule.", strip_tools([t])[0][0]["description"])
+
+    def test_git_rules_of_bash_are_short_and_keep_their_facts(self):
+        text = "\n".join(GIT_LINES)
+        unmatched = []
+        out = strip_tools([{"name": "Bash", "description": text, "input_schema": {}}], unmatched)[0][0]["description"]
+        self.assertEqual(unmatched, [])
+        self.assertLess(len(out), len(text))
+        for fact in ("git rebase -i", "`gh` CLI", "only when the user asks", "branch first", "attribution lines",
+                     "real login", "`@types/node`"):
+            self.assertIn(fact, out)
 
 
 if __name__ == "__main__":

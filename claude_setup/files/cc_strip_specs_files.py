@@ -153,3 +153,26 @@ FILE_SPECS = {
         },
     },
 }
+
+# Bash: Claude Code sends the git rules inside this description since 2026-12-24
+GIT_LINES = {
+    "# Git": "Git:",
+    "- Interactive flags (`-i`, e.g. `git rebase -i`, `git add -i`) are not supported in this "
+    "environment.":
+        "- No interactive flags (`-i`, e.g. `git rebase -i`, `git add -i`): unsupported here.",
+    "- Use the `gh` CLI for GitHub operations (PRs, issues, API).":
+        "- GitHub (PRs, issues, API): use the `gh` CLI.",
+    "- Commit or push only when the user asks. If on the default branch, branch first.":
+        "- Commit or push only when the user asks; on the default branch, branch first.",
+    "- End git commit messages and PR bodies with the attribution lines given in the "
+    "conversation's system-reminder, when one is present.":
+        "- End commit messages and PR bodies with the attribution lines of the conversation's "
+        "system-reminder, if present.",
+    "- GitHub notifies the owner of any `@name` written in a PR, issue, or comment. Write a bare "
+    "`@name` only for a real login you mean to notify. Put roles, placeholders, and code "
+    "(`@human`, `@reviewer`, `@types/node`) in backticks or drop the `@`, even when copied from "
+    "project files.":
+        "- `@name` in a PR, issue or comment notifies that GitHub user: write it bare only for a "
+        "real login you mean to notify. Roles, placeholders and code (`@human`, `@reviewer`, "
+        "`@types/node`): in backticks or without the `@`, even when copied from project files.",
+}

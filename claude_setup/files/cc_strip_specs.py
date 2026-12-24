@@ -2,7 +2,7 @@
 
 import re
 
-from cc_strip_specs_files import DROP, FILE_SPECS, KEEP  # noqa: F401 (Read/Edit specs; DROP/KEEP re-exported)
+from cc_strip_specs_files import DROP, FILE_SPECS, GIT_LINES, KEEP  # noqa: F401 (DROP/KEEP re-exported)
 
 
 # --------------------------------------------------------------------------
@@ -95,6 +95,7 @@ TOOL_SPECS = {
             "poll its output file while waiting. To wait on a condition, use Monitor with an "
             "until-loop, not a long foreground `sleep`.":
                 _BASH_BG_MONITOR,
+            **GIT_LINES,
         },
         "line_res": [
             (re.compile(r"- `timeout` is in milliseconds: default (\d+), max (\d+) for a foreground command\."),
