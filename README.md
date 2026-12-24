@@ -180,8 +180,8 @@ Without it, an interactive run adds `AskUserQuestion` and new text for `Agent`.
 
 The tests run a full round trip from `install` to `uninstall`.
 They also send a request through the real proxy to a fake `TLS` server.
-CI runs them on Ubuntu, macOS, Windows, and Arch Linux (`archlinux:latest`).
-On each, it builds and starts the web app.
+A night run on the PC runs them on Linux.
+Nothing tests macOS or Windows, and nothing checks that the web app starts.
 
 No file that git tracks holds more than 15,000 bytes, code or text.
 So Claude can read each file in one call.
