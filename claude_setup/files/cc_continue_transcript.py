@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 from pathlib import Path
 
 MAX_CMD = 100            # command text kept for a Bash call that changes something
@@ -141,6 +140,7 @@ def trusted(folder: str) -> bool:
     """Whether Claude Code starts in `folder` with no question; True also when its config does not say.
 
     In git (a worktree too) it goes by the repository's main checkout."""
+    import subprocess  # slow to import, and the hooks rarely get here
     base = os.environ.get("CLAUDE_CONFIG_DIR")
     try:
         projects = json.loads(((Path(base) if base else Path.home()) / ".claude.json").read_text(encoding="utf-8"))["projects"]
