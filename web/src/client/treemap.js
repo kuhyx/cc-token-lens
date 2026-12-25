@@ -14,8 +14,8 @@ export function renderTreemap(m) {
     const tiles = squarify(items, g.x, g.y, g.w, g.h, []);
     for (const t of tiles) {
       const p = t.p, col = CATS[p.cat].color, big = t.w > 70 && t.h > 34;
-      html += `<div class="tile" data-i="${p.i}" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--c:${col}">
-        ${big ? `<b>${esc(p.label)}</b><span>${fmt(p.tok)}</span>` : ""}</div>`;
+      html += `<button type="button" class="tile bare" data-i="${p.i}" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--tone:${col}">
+        ${big ? `<b>${esc(p.label)}</b><span>${fmt(p.tok)}</span>` : ""}</button>`;
     }
   }
   el.innerHTML = html;

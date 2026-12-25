@@ -1,4 +1,4 @@
-/* The page's own parts. Colours and every control come from tokens.css and components-*.css. */
+/* The page's own parts. Colours, controls and parts come from web_ui's ui.css. */
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; }
 [hidden] { display:none !important; }
@@ -9,8 +9,6 @@ header.top { display:flex; align-items:center; justify-content:space-between; pa
 .brand { display:flex; gap:14px; align-items:center; }
 h1 { margin:0; font-size:22px; letter-spacing:-.02em; }
 .brand p { margin:0; color:var(--text-muted); font-size:14px; }
-kbd { background:var(--surface-2); border:1px solid var(--border); border-bottom-width:2px; border-radius:5px; padding:0 6px; font-size:12px; }
-.dot { width:8px; height:8px; border-radius:50%; background:var(--success); }
 main { display:flex; flex-direction:column; gap:18px; padding-bottom:60px; }
 .controls { display:flex; gap:16px; align-items:end; }
 .grow { flex:1; }
@@ -31,40 +29,30 @@ textarea { width:100%; resize:vertical; min-height:84px; }
 .dn { fill:var(--text); font-size:24px; font-weight:800; } .dl { fill:var(--text-muted); font-size:12px; }
 .legend { list-style:none; margin:0; padding:0; font-size:13px; flex:1; }
 .legend li { display:flex; align-items:center; gap:8px; padding:2px 0; }
-.legend i, .cathead i, .blk summary i { width:10px; height:10px; border-radius:3px; background:var(--c); flex:none; }
-.legend i { display:inline-block; }
 .legend span { margin-left:auto; color:var(--text-muted); font-variant-numeric:tabular-nums; }
 .sechead { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:12px; }
 h2 { margin:0; font-size:18px; letter-spacing:-.01em; }
 .muted { color:var(--text-muted); } .small { font-size:13px; }
-.treemap { position:relative; height:420px; border-radius:var(--radius-md); overflow:hidden; background:var(--bg); }
-.tile { position:absolute; border:1px solid var(--bg); background: color-mix(in srgb, var(--c) 78%, #000); padding:6px 8px; overflow:hidden; cursor:pointer; transition: filter .12s; display:flex; flex-direction:column; color:#0a0d14; }
+.treemap { position:relative; height:420px; overflow:hidden; }
+.tile { position:absolute; border:1px solid var(--bg); background: color-mix(in srgb, var(--tone) 78%, #000); padding:6px 8px; overflow:hidden; transition: filter .12s; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; text-align:left; font:inherit; color:#0a0d14; }
 .tile:hover { filter:brightness(1.18); z-index:2; }
-.tile b { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tile b { max-width:100%; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tile span { font-size:12px; font-weight:700; opacity:.75; }
 .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap:18px; }
-/* one-look: the stripe is the category's colour, which is content */
-.card.cat { border-top:3px solid var(--c); }
 .cathead { display:flex; align-items:center; gap:10px; }
 .cathead h3 { margin:0; font-size:16px; flex:1; }
-.cathead b { font-size:20px; color:var(--c); font-variant-numeric:tabular-nums; }
+.cathead b { font-size:20px; color:var(--tone); font-variant-numeric:tabular-nums; }
 .catpct { color:var(--text-muted); font-size:12px; margin:2px 0 10px 20px; }
 .cat ul { list-style:none; margin:0; padding:0; }
 .cat li.list-row { display:grid; grid-template-columns: minmax(0,1.4fr) 1fr 60px; gap:10px; }
 .cat li .lab { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cat li em { font-style:normal; }
-.bar { height:7px; background:var(--border); border-radius:9px; overflow:hidden; }
-.bar span { display:block; height:100%; background:var(--c); border-radius:9px; }
 .num { text-align:right; font-variant-numeric:tabular-nums; }
 .cat li.more { color:var(--text-muted); }
 .sechead .actions { flex-wrap:wrap; margin:0; }
-/* one-look: the left stripe is the category's colour, which is content */
-.blk.card { border-left:4px solid var(--c); margin:8px 0; padding:0; scroll-margin-top:20px; }
-/* one-look: the flash that shows which block a tile jumped to */
-.blk.card.flash { outline:2px solid var(--c); }
-.blk summary { display:flex; gap:10px; align-items:center; padding:9px 12px; cursor:pointer; list-style:none; font-size:14px; }
-.blk summary::-webkit-details-marker { display:none; }
-.blk summary .cat { color:var(--c); font-weight:700; font-size:12px; text-transform:uppercase; letter-spacing:.05em; white-space:nowrap; }
+.blk.card { margin:8px 0; padding:0; scroll-margin-top:20px; }
+.blk summary { display:flex; gap:10px; align-items:center; padding-inline:12px; list-style:none; }
+.blk summary .cat { color:var(--tone); font-weight:700; font-size:12px; text-transform:uppercase; letter-spacing:.05em; white-space:nowrap; }
 .blk summary .lab { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .blk summary .where { color:var(--text-muted); font-family:var(--font-mono); font-size:11px; }
 .blk summary .tok { font-variant-numeric:tabular-nums; font-weight:700; min-width:90px; text-align:right; }
@@ -75,15 +63,16 @@ h2 { margin:0; font-size:18px; letter-spacing:-.01em; }
 .why .src { margin:8px 0; }
 .why .src a { color:var(--accent-text); font-weight:600; }
 .why .src .url { color:var(--text-muted); font-family:var(--font-mono); font-size:11px; }
-.why blockquote { margin:5px 0 5px 4px; padding:4px 10px; border-left:3px solid var(--border); color:var(--text-muted); font-style:italic; }
-pre { margin:0; padding:12px 16px 16px; white-space:pre-wrap; word-break:break-word; font:12.5px/1.55 var(--font-mono); color:var(--text); max-height:520px; overflow:auto; border-top:1px solid var(--border); }
+.why blockquote { margin:5px 0 5px 4px; }
+pre { white-space:pre-wrap; word-break:break-word; max-height:520px; }
 .raw { max-height:900px; }
-.tip { position:fixed; z-index:50; width:320px; font-size:13px; pointer-events:none; }
+.tip { position:fixed; z-index:50; width:320px; pointer-events:none; }
 .tip .tt { font-weight:700; margin:4px 0; }
 .loading { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; background:color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(3px); }
 .watchbar { position:relative; z-index:1; max-width:1280px; margin:0 auto 12px; padding:0 24px; }
 .watch { gap:8px; }
-.wdot { width:8px; height:8px; border-radius:50%; background:var(--tone, var(--accent)); animation:pulse 2s ease-in-out infinite; }
+.wdot { animation:pulse 2s ease-in-out infinite; }
+:where(.watch) { --tone:var(--accent); }
 .watch.is-danger .wdot { animation:none; }
 @keyframes pulse { 50% { opacity:.35; } }
 @media (max-width: 980px) { .hero { grid-template-columns:1fr; } .controls { flex-wrap:wrap; } }

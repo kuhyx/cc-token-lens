@@ -6,8 +6,6 @@ code { overflow-wrap:anywhere; }
 main > *, #result > * { min-width:0; }
 select { width:100%; }
 .picks { display:flex; flex-wrap:wrap; gap:10px; }
-/* one-look: the drop target lights up while files are dragged over it */
-#drop.over { outline:2px dashed var(--accent); }
 .privacy { margin:12px 0 4px; }
 .status { margin:8px 0 0; font-weight:600; }
 .status:empty { display:none; }
@@ -17,29 +15,23 @@ select { width:100%; }
 table { width:100%; font-variant-numeric:tabular-nums; }
 /* the id: the publish minifier turns the shared :is(th, td) into :-webkit-any, which outranks bare tags */
 #result th, #result td { text-align:right; padding:4px 8px; white-space:nowrap; }
-/* one-look: a sticky header needs the card's fill behind it */
-th { position:sticky; top:0; background:var(--surface-1); }
 #result th.src, #result td.src { text-align:left; white-space:normal; overflow-wrap:anywhere; }
-tbody tr { cursor:pointer; height:48px; }
-/* one-look: the picked row, filled like every picked row (no shared table class) */
-tbody tr.on { background:var(--accent); color:var(--on-fill); }
+tbody tr { height:48px; }
 #summary p { margin:0 0 8px; }
 #summary p.b { font-weight:700; }
 #summary p.dim { color:var(--text-muted); font-size:13px; margin:0; }
 .treemap .tile { padding:4px 6px; text-align:left; overflow:hidden; }
 #tree { margin-top:14px; }
 .grp { border-top:1px solid var(--border); }
-.grp summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-height:48px; cursor:pointer; padding:6px 0; }
-.grp i { width:10px; height:10px; border-radius:3px; background:var(--c); flex:none; }
+.grp summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding-block:6px; }
 .grp .lab { flex:1; min-width:140px; overflow-wrap:anywhere; }
 .grp .tok, .grp .share { font-variant-numeric:tabular-nums; }
 .grp .share, .grp .basis { color:var(--text-muted); font-size:13px; }
-.grp .bar { flex:0 0 100%; height:4px; background:var(--border); border-radius:2px; }
-.grp .bar b { display:block; height:100%; background:var(--c); border-radius:2px; }
+.grp .bar { flex:0 0 100%; }
 .grp ul { list-style:none; margin:0 0 8px; padding:0 0 0 20px; }
 .grp li .list-row { justify-content:space-between; }
 .grp li span { overflow-wrap:anywhere; min-width:0; }
-.blk summary { flex-wrap:wrap; min-height:48px; }
+.blk summary { flex-wrap:wrap; }
 .blk summary .cat { white-space:normal; }
 .blk summary .lab { white-space:normal; overflow-wrap:anywhere; min-width:140px; }
 .blk summary .tok { margin-left:auto; }

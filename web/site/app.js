@@ -85,14 +85,14 @@ async function openSession(path) {
 
 function rowHtml(r) {
   const [n, time, source, input, read, write, unc, out] = r.values;
-  return `<tr data-rid="${esc(r.id)}" tabindex="0"><td>${esc(n)}</td><td>${esc(time)}</td><td class="src">${esc(source)}</td><td>${esc(input)}</td><td class="more">${esc(read)}</td><td class="more">${esc(write)}</td><td class="more">${esc(unc)}</td><td>${esc(out)}</td></tr>`;
+  return `<tr class="tap" data-rid="${esc(r.id)}" tabindex="0"><td>${esc(n)}</td><td>${esc(time)}</td><td class="src">${esc(source)}</td><td>${esc(input)}</td><td class="more">${esc(read)}</td><td class="more">${esc(write)}</td><td class="more">${esc(unc)}</td><td>${esc(out)}</td></tr>`;
 }
 
 // ---- one request ------------------------------------------------------------
 async function showRequest(rid) {
   S.rid = rid;
-  for (const tr of $("requests").children) tr.classList.toggle("on", tr.dataset.rid === rid);
-  const on = $("requests").querySelector("tr.on"), box = $("reqbox");
+  for (const tr of $("requests").children) tr.classList.toggle("is-on", tr.dataset.rid === rid);
+  const on = $("requests").querySelector("tr.is-on"), box = $("reqbox");
   if (on) box.scrollTop = on.offsetTop - box.clientHeight / 2;
   busy("Splitting the request into parts…");
   S.data = await ask("show", { rid, strip: $("strip").checked });
@@ -109,13 +109,13 @@ async function showRequest(rid) {
 
 function groupHtml(g, items) {
   const [tok, share, , basis] = g.values;
-  return `<details class="grp" style="--c:${S.colors[g.id]}"><summary><i></i><span class="lab">${esc(g.text)}</span><span class="tok">${esc(tok)}</span><span class="share">${esc(share)}%</span><span class="basis">${esc(basis)}</span><span class="bar"><b style="width:${Math.min(100, +share)}%"></b></span></summary>
+  return `<details class="grp" style="--tone:${S.colors[g.id]}"><summary><i class="dot"></i><span class="lab">${esc(g.text)}</span><span class="tok">${esc(tok)}</span><span class="share">${esc(share)}%</span><span class="basis">${esc(basis)}</span><span class="bar"><b style="width:${Math.min(100, +share)}%"></b></span></summary>
     <ul>${items.map((r) => `<li><button class="list-row" data-group="${esc(g.text)}" data-label="${esc(r.text)}"><span>${esc(r.text)}</span><b>${esc(r.values[0])}</b></button></li>`).join("")}</ul></details>`;
 }
 
 const BASIS = { measured: "measured", deferred: "deferred: sent, not in context", overhead: "added by the API, measured once" };
 function partHtml(p, i) {
-  return `<details class="blk card" data-i="${i}" id="blk-${i}" style="--c:${p.color || "#9aa7bd"}"><summary><i></i><span class="cat">${esc(p.group)}</span><span class="lab">${esc(p.label)}</span><span class="tok">${BASIS[p.kind] ? "" : "≈ "}${fmt(p.tokens)}${BASIS[p.kind] ? " · " + BASIS[p.kind] : ""}</span></summary><pre></pre></details>`;
+  return `<details class="blk card has-tone" data-i="${i}" id="blk-${i}" style="--tone:${p.color || "#9aa7bd"}"><summary><i class="dot"></i><span class="cat">${esc(p.group)}</span><span class="lab">${esc(p.label)}</span><span class="tok">${BASIS[p.kind] ? "" : "≈ "}${fmt(p.tokens)}${BASIS[p.kind] ? " · " + BASIS[p.kind] : ""}</span></summary><pre></pre></details>`;
 }
 
 async function fillText(el) {
@@ -137,16 +137,16 @@ function drawMap() {
   const el = $("treemap"), groups = S.data.rows.filter((r) => !r.parent);
   const num = (r) => +r.values[0].replace(/,/g, "");
   const tiles = squarify(groups.map((g) => ({ v: num(g), g })).sort((a, b) => b.v - a.v), 0, 0, el.clientWidth, el.clientHeight, []);
-  el.innerHTML = tiles.map((t) => `<button class="tile bare" data-group="${esc(t.g.text)}" title="${esc(t.g.text)}: ${esc(t.g.values[0])} tokens" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--c:${S.colors[t.g.id]}">${t.w > 70 && t.h > 34 ? `<b>${esc(t.g.text)}</b><span>${esc(t.g.values[0])}</span>` : ""}</button>`).join("");
+  el.innerHTML = tiles.map((t) => `<button type="button" class="tile bare" data-group="${esc(t.g.text)}" title="${esc(t.g.text)}: ${esc(t.g.values[0])} tokens" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--tone:${S.colors[t.g.id]}">${t.w > 70 && t.h > 34 ? `<b>${esc(t.g.text)}</b><span>${esc(t.g.values[0])}</span>` : ""}</button>`).join("");
 }
 
 // ---- wiring -----------------------------------------------------------------
 $("folder").onchange = $("files").onchange = run(async (e) => { const got = fromInput(e.target.files); e.target.value = ""; await picked(got); });
 $("pickfolder").onclick = () => $("folder").click();
 $("pickfiles").onclick = () => $("files").click();
-addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
-addEventListener("dragleave", () => $("drop").classList.remove("over"));
-addEventListener("drop", run(async (e) => { e.preventDefault(); $("drop").classList.remove("over"); await picked(await fromDrop(e.dataTransfer)); }));
+addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("is-on"); });
+addEventListener("dragleave", () => $("drop").classList.remove("is-on"));
+addEventListener("drop", run(async (e) => { e.preventDefault(); $("drop").classList.remove("is-on"); await picked(await fromDrop(e.dataTransfer)); }));
 $("forget").onclick = run(async () => { await store.clear(); await sample(); });
 $("sessions").onchange = run((e) => openSession(e.target.value));
 $("subs").onchange = run(fillSessions);

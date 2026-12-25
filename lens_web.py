@@ -69,11 +69,20 @@ def _node():
     return node
 
 
-def _npm():
+def _pnpm():
+    """The pnpm command: the one on PATH, else npm fetches the version package.json names.
+
+    pnpm, because npm cannot install the shared UI parts from a folder of their repo.
+    """
+    pnpm = shutil.which("pnpm") or shutil.which("pnpm.cmd")
+    if pnpm:
+        return [pnpm]
     npm = shutil.which("npm") or shutil.which("npm.cmd")
     if not npm:
         raise SystemExit("npm is not on PATH (it comes with Node.js).")
-    return npm
+    with open(os.path.join(WEB, "package.json"), encoding="utf-8") as f:
+        wanted = json.load(f)["packageManager"]
+    return [npm, "exec", "--yes", wanted, "--"]
 
 
 def _newest_mtime(*roots):
@@ -89,16 +98,19 @@ def _newest_mtime(*roots):
 
 
 def _sources():
-    return [os.path.join(WEB, p) for p in ("src", "astro.config.mjs", "package.json", "package-lock.json")
+    return [os.path.join(WEB, p) for p in ("src", "astro.config.mjs", "package.json", "pnpm-lock.yaml")
             if os.path.exists(os.path.join(WEB, p))]
 
 
 def _prepare(dev, log=print):
-    """npm ci on first run; `astro build` when the build is missing or older than the sources."""
+    """pnpm install on first run; `astro build` when the build is missing or older than the sources."""
     node = _node()
-    if not os.path.isdir(os.path.join(WEB, "node_modules", "astro")):
-        log("installing web UI dependencies (npm ci, first run only)...")
-        subprocess.run([_npm(), "ci", "--no-audit", "--no-fund"], cwd=WEB, check=True, shell=WINDOWS)
+    # web-ui, not astro: an install from before the shared parts has astro but lacks them.
+    if not os.path.isdir(os.path.join(WEB, "node_modules", "@kuhyx", "web-ui")):
+        log("installing web UI dependencies (pnpm install, first run only)...")
+        # CI=true: replace an older npm-made node_modules without asking.
+        subprocess.run([*_pnpm(), "install", "--frozen-lockfile"], cwd=WEB, check=True, shell=WINDOWS,
+                       env=dict(os.environ, CI="true"))
     entry = os.path.join(WEB, "dist", "server", "entry.mjs")
     if not dev and (not os.path.exists(entry) or os.path.getmtime(entry) < _newest_mtime(*_sources())):
         log("building the web UI...")

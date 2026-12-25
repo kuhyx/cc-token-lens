@@ -8,8 +8,8 @@ function blockHtml(p) {
   const open = p.cat === "prompt" || p.cat === "claudemd";
   const text = p.isPrompt && !S.prompt ? "(empty — type your prompt above)" : p.text;
   const fx = p.fixed && FIXED[p.fixed];
-  return `<details class="blk card" id="blk-${p.i}" style="--c:${col}" ${open ? "open" : ""}>
-    <summary><i></i><span class="cat">${esc(CATS[p.cat].name)}</span><span class="lab">${esc(p.label)}</span>
+  return `<details class="blk card has-tone" id="blk-${p.i}" style="--tone:${col}" ${open ? "open" : ""}>
+    <summary><i class="dot"></i><span class="cat">${esc(CATS[p.cat].name)}</span><span class="lab">${esc(p.label)}</span>
       ${fx ? `<span class="pill is-warning">${fx.icon || "🔒"} ${esc(fx.badge)}</span>` : ""}
       <span class="where">${esc(p.where)}</span><span class="tok">${p.zero ? "0 · sent, not in context" : (p.exactTok != null ? "" : "≈ ") + fmt(p.tok)}</span></summary>
     <pre>${esc(text)}</pre>${fx ? fixedHtml(fx) : ""}</details>`;
@@ -40,5 +40,5 @@ export function jumpToBlock(i) {
   if (!el) return;
   el.open = true;
   el.scrollIntoView({ behavior: "smooth", block: "start" });
-  el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200);
+  el.classList.add("is-on"); setTimeout(() => el.classList.remove("is-on"), 1200);
 }

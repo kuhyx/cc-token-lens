@@ -100,7 +100,8 @@ cd cc-token-lens
 cc-token-lens.cmd            # this line serves Windows, in `cmd` or PowerShell
 ```
 
-The first start runs `npm ci` and builds the web app.
+The first start runs `pnpm install` and builds the web app.
+If you have no `pnpm`, `npm` fetches it for that one step.
 After that, it starts at once and shows the app in its own window.
 It picks Chrome, Chromium, Edge, or Brave with `--app` if you have one.
 Else it starts your default browser.

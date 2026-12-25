@@ -55,5 +55,24 @@ class NodePick(unittest.TestCase):
         self.assertIn("too old", str(e.exception))
 
 
+class PnpmPick(unittest.TestCase):
+    def _which(self, *found):
+        return mock.patch.object(lens_web.shutil, "which", lambda n: f"/bin/{n}" if n in found else None)
+
+    def test_pnpm_on_path_is_used(self):
+        with self._which("pnpm", "npm"):
+            self.assertEqual(lens_web._pnpm(), ["/bin/pnpm"])
+
+    def test_without_pnpm_npm_fetches_the_pinned_one(self):
+        with self._which("npm"):
+            cmd = lens_web._pnpm()
+        self.assertEqual(cmd[:3] + cmd[4:], ["/bin/npm", "exec", "--yes", "--"])
+        self.assertRegex(cmd[3], r"^pnpm@\d+\.\d+\.\d+$")
+
+    def test_neither_exits(self):
+        with self._which(), self.assertRaises(SystemExit):
+            lens_web._pnpm()
+
+
 if __name__ == "__main__":
     unittest.main()

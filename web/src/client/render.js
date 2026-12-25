@@ -42,7 +42,7 @@ function renderHero(m) {
   svg += `<text x="110" y="106" text-anchor="middle" class="dn">${fmt(m.total)}</text><text x="110" y="128" text-anchor="middle" class="dl">tokens</text>`;
   $("donut").innerHTML = svg;
   $("legend").innerHTML = m.cats.filter((c) => c.tok >= 1).map((c) =>
-    `<li><i style="background:${CATS[c.id].color}"></i>${esc(CATS[c.id].name)}<span>${(100 * c.tok / m.total).toFixed(1)}%</span></li>`).join("");
+    `<li><i class="dot" style="--tone:${CATS[c.id].color}"></i>${esc(CATS[c.id].name)}<span>${(100 * c.tok / m.total).toFixed(1)}%</span></li>`).join("");
 }
 
 function renderCats(m) {
@@ -50,8 +50,8 @@ function renderCats(m) {
     const col = CATS[c.id].color;
     const items = [...c.items].sort((a, b) => b.tok - a.tok);
     const max = Math.max(1, ...items.map((x) => x.tok));
-    return `<div class="card cat" style="--c:${col}">
-      <div class="cathead"><i></i><h3>${esc(CATS[c.id].name)}</h3><b>${fmt(c.tok)}</b></div>
+    return `<div class="card cat has-tone" style="--tone:${col}">
+      <div class="cathead"><i class="dot"></i><h3>${esc(CATS[c.id].name)}</h3><b>${fmt(c.tok)}</b></div>
       <div class="catpct">${(100 * c.tok / (m.total || 1)).toFixed(1)}% of the request</div>
       <ul>${items.slice(0, 14).map((x) => `<li class="list-row" data-i="${x.i}" title="${esc(x.note || x.where)}">
           <span class="lab">${esc(x.label)}${x.zero ? ' <em class="pill">sent, not in context</em>' : ""}</span>

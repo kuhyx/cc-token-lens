@@ -4,9 +4,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 out=build/site
+# The shared parts' one stylesheet, from the version web/pnpm-lock.yaml pins.
+ui=web/node_modules/@kuhyx/web-ui/dist/ui.css
+[[ -f $ui ]] || (cd web && CI=true pnpm install --frozen-lockfile)
 rm -rf "$out"
 mkdir -p "$out/py"
-cp web/site/{index.html,site.css,app.js,pick.js,store.js,worker.js} web/src/styles/{app,tokens,components-controls,components-surfaces}.css \
+cp web/site/{index.html,site.css,app.js,pick.js,store.js,worker.js} web/src/styles/app.css \
   web/src/lib/squarify.js "$out/"
+cp "$ui" "$out/"
 cp web/site/lens_site.py lens_{session,breakdown,segments,util,proxy,gui_view}.py "$out/py/"
 python3 web/site/sample.py "$out/sample"

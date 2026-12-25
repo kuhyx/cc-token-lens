@@ -1,7 +1,5 @@
 ---
-import "../styles/tokens.css";
-import "../styles/components-controls.css";
-import "../styles/components-surfaces.css";
+import "@kuhyx/web-ui/ui.css";
 import "../styles/app.css";
 ---
 <!doctype html>
@@ -23,10 +21,10 @@ import "../styles/app.css";
       </div>
     </div>
     <div class="pill is-success" title="Claude Code is run against a fake API on 127.0.0.1; all other traffic goes to a dead proxy. Nothing reaches Anthropic.">
-      <span class="dot"></span> 0 tokens spent · local dry run
+      <span class="dot is-success"></span> 0 tokens spent · local dry run
     </div>
   </header>
-  <div class="watchbar"><div id="watch" class="watch pill" title="Settings, CLAUDE.md/AGENTS.md, rules, skills, agents, MCP config, plugins and the Claude Code version are checked every 1.5 s; any change re-captures automatically."><span class="wdot"></span><span id="watchtxt">Watching your Claude Code setup…</span></div></div>
+  <div class="watchbar"><div id="watch" class="watch pill" title="Settings, CLAUDE.md/AGENTS.md, rules, skills, agents, MCP config, plugins and the Claude Code version are checked every 1.5 s; any change re-captures automatically."><span class="wdot dot"></span><span id="watchtxt">Watching your Claude Code setup…</span></div></div>
   
 
   <main>
@@ -94,7 +92,7 @@ import "../styles/app.css";
     <footer id="foot" class="muted small"></footer>
   </main>
 
-  <div id="tip" class="tip card" hidden></div>
+  <div id="tip" class="tip tooltip" hidden></div>
   <div id="loading" class="loading" hidden><div class="spinner"></div><span>Running Claude Code against a local fake API…</span></div>
 
   <script>

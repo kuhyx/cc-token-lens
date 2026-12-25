@@ -6,9 +6,7 @@
   <title>Token Lens — what each Claude Code request holds</title>
   <meta name="description" content="Open your Claude Code session logs in the browser and see each API request split into parts, with its tokens. Nothing is uploaded.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%23b18cff' stroke-width='5'/></svg>">
-  <link rel="stylesheet" href="tokens.css">
-  <link rel="stylesheet" href="components-controls.css">
-  <link rel="stylesheet" href="components-surfaces.css">
+  <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="site.css">
 </head>
@@ -21,7 +19,7 @@
     </div>
   </header>
   <main>
-    <section class="card" id="drop">
+    <section class="drop-zone" id="drop">
       <div class="picks">
         <button class="btn-primary" id="pickfolder">Open a logs folder</button>
         <button id="pickfiles">Open log files</button>
@@ -50,7 +48,7 @@
       <section class="card">
         <div class="sechead"><h2>Requests</h2><span class="muted small">tap one to split it</span></div>
         <div id="reqbox">
-          <table>
+          <table class="sticky-head">
             <thead><tr><th>#</th><th>time</th><th class="src">source</th><th>input</th><th class="more">cache read</th><th class="more">cache write</th><th class="more">uncached</th><th>output</th></tr></thead>
             <tbody id="requests"></tbody>
           </table>
