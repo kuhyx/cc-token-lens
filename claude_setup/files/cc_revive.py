@@ -6,8 +6,8 @@ A board card that a reboot cut off is resumed with `claude --resume <id>`; a ses
 terminal was simply gone, and resuming the old one of a handoff chain looked stuck (cc_continue_status.successor).
 
   hook SessionStart   record the session: ~/.claude/cache/cc-revive/<id>.json (id, cwd, boot id, claude pid)
-  hook SessionEnd     forget it, unless the system is going down (a closed window, /exit, a handoff end it;
-                      a power cut sends no SessionEnd at all, so its record stays)
+  hook SessionEnd     forget it, unless the system is going down or a planned reboot stops it (a closed window,
+                      /exit, a handoff end it; a power cut sends no SessionEnd at all, so its record stays)
   boot                (XDG autostart, at login) for each record of an earlier boot: open a terminal running
                       `claude --resume <newest session of its handoff chain>` in its cwd, once; a session that
                       was mid-turn gets a note telling it to carry on
@@ -40,6 +40,7 @@ BOARD_ROOT = HOME / ".cache" / "todoImplementer"
 NOTE = ("The PC restarted while you were working (reboot or power cut). What you ran in the background is gone: check it, "
         "then carry on from where you stopped.")
 TMUX_SOCKET = os.environ.get("CC_TMUX_SOCKET") or "todoimpl"  # the board's tmux (todoimpl/term/host.py SOCKET)
+PENDING = Path("/var/lib/session-resume/reboot-pending")  # planned-reboot.sh (system-maintenance) is about to reboot
 MAX_AGE = 14 * 86400  # a record older than this (a long-off PC) is not revived
 
 
@@ -96,9 +97,12 @@ def going_down() -> bool:
     return out.strip() == "stopping"
 
 
-def on_end(event: dict) -> None:
+def on_end(event: dict, env: dict) -> None:
     rec = STATE / f"{event.get('session_id') or '-'}.json"
-    if rec.exists() and not going_down():
+    # planned-reboot.sh stops every claude before the system goes down. session-resume reopens the ones in a plain
+    # terminal then; those in the board's tmux it leaves to `boot` here.
+    planned = PENDING.exists() and f"/{TMUX_SOCKET}," in env.get("TMUX", "")
+    if rec.exists() and not planned and not going_down():
         rec.unlink(missing_ok=True)
 
 
@@ -205,7 +209,7 @@ def main() -> int:
     if name == "SessionStart":
         on_start(event, dict(os.environ))
     elif name == "SessionEnd":
-        on_end(event)
+        on_end(event, dict(os.environ))
     return 0
 
 

@@ -55,10 +55,22 @@ class Revive(unittest.TestCase):
     def test_a_session_he_closed_is_forgotten_but_a_shutdown_keeps_it(self):
         self.start("a")
         self.start("b")
-        rv.on_end({"session_id": "a", "reason": "prompt_input_exit"})
+        rv.on_end({"session_id": "a", "reason": "prompt_input_exit"}, {})
         with mock.patch.object(rv, "going_down", lambda: True):
-            rv.on_end({"session_id": "b", "reason": "other"})
+            rv.on_end({"session_id": "b", "reason": "other"}, {})
         self.assertEqual(sorted(p.stem for p in self.state.glob("*.json")), ["b"])
+
+    def test_a_planned_reboot_keeps_the_sessions_in_the_boards_tmux(self):
+        pending = Path(self.home, "reboot-pending")
+        tmux = {"TMUX": "/tmp/tmux-1000/todoimpl,1189,67"}
+        with mock.patch.object(rv, "PENDING", pending):
+            for sid in ("a", "b", "c"):
+                self.start(sid)
+            rv.on_end({"session_id": "a", "reason": "other"}, tmux)
+            pending.touch()
+            rv.on_end({"session_id": "b", "reason": "other"}, tmux)
+            rv.on_end({"session_id": "c", "reason": "other"}, {})  # a plain terminal: session-resume reopens it
+        self.assertEqual([p.stem for p in self.state.glob("*.json")], ["b"])
 
     def test_board_and_headless_sessions_are_never_recorded(self):
         self.start("t", env={"TODOIMPL_RUN_DIR": "/x"})
