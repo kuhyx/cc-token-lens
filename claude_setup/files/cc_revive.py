@@ -37,7 +37,8 @@ sys.path.insert(0, str(HERE))
 HOME = Path.home()
 STATE = HOME / ".claude" / "cache" / "cc-revive"
 BOARD_ROOT = HOME / ".cache" / "todoImplementer"
-NOTE = "The PC restarted while you were working (reboot or power cut). Carry on from where you stopped."
+NOTE = ("The PC restarted while you were working (reboot or power cut). What you ran in the background is gone: check it, "
+        "then carry on from where you stopped.")
 TMUX_SOCKET = os.environ.get("CC_TMUX_SOCKET") or "todoimpl"  # the board's tmux (todoimpl/term/host.py SOCKET)
 MAX_AGE = 14 * 86400  # a record older than this (a long-off PC) is not revived
 

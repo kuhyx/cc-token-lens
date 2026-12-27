@@ -76,6 +76,7 @@ class Revive(unittest.TestCase):
         with mock.patch.object(rv, "boot_id", lambda: "next-boot"):
             cmd = rv.boot(dry_run=True)[0]
         self.assertIn("restarted", cmd[-1])
+        self.assertIn("background is gone", cmd[-1])
 
 
     def test_a_session_in_the_boards_tmux_is_recorded_and_comes_back_there(self):
