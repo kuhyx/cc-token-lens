@@ -5,7 +5,7 @@ Claude Code -> 127.0.0.1:PORT (its HTTPS_PROXY, or an older session's ANTHROPIC_
 On POST /v1/messages it removes, before forwarding:
   * the "# Environment" / "# Environment update" message (cwd, git, OS, model, date...)
   * the "# userEmail" section of the account-context <system-reminder>
-  * the EndConversation tool definition (permissions.deny doesn't remove it)
+  * the EndConversation tool definition (permissions.deny doesn't remove it), unless ToolSearch loaded it
   * the per-mode wording of the Bash/Monitor tools, so -p and interactive match
   * the -p (Agent SDK) identity line, replaced by the interactive Claude Code one
   * long tool texts (Bash), replaced piece by piece with shorter wording (TOOL_SPECS);

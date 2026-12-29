@@ -56,6 +56,14 @@ class ToolSpecs(unittest.TestCase):
                      "real login", "`@types/node`"):
             self.assertIn(fact, out)
 
+    def test_end_conversation_kept_once_toolsearch_loaded_it(self):
+        """The transcript holds a tool_reference to it: without the definition every later turn is a 400."""
+        full = {"name": "EndConversation", "description": "x", "input_schema": {}}
+        self.assertEqual(strip_tools([full])[0], [])
+        loaded = dict(full, defer_loading=True)
+        out, stats = strip_tools([loaded])
+        self.assertEqual((out, stats["tools"]), ([loaded], 0))
+
 
 if __name__ == "__main__":
     unittest.main()

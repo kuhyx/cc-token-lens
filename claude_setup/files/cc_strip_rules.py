@@ -103,8 +103,13 @@ def strip_messages(messages, keep_email=KEEP_EMAIL, tool_names=None):
 # --------------------------------------------------------------------------
 # tool definitions (also imported by cc-token-lens: keep it a pure function)
 # --------------------------------------------------------------------------
-# permissions.deny does not remove EndConversation from the request, so drop it here.
+# permissions.deny does not remove EndConversation from the request, so drop it here. Not once ToolSearch loaded it
+# (defer_loading): the transcript names it from then on, and without it every later turn is a 400.
 DROP_TOOLS = frozenset({"EndConversation"})
+
+
+def _dropped(t):
+    return isinstance(t, dict) and t.get("name") in DROP_TOOLS and not t.get("defer_loading")
 
 
 # Claude Code words Bash, Agent and Monitor differently in `claude -p` and interactive mode.
@@ -277,12 +282,12 @@ def strip_tools(tools, unmatched=None):
     were sent unshortened (unknown text) are appended to `unmatched` as (tool, text) if given."""
     stats = {"tools": 0, "text": 0, "rewrite": 0, "kept": 0}
     unmatched = [] if unmatched is None else unmatched
-    names = {t.get("name") for t in tools or [] if isinstance(t, dict)} - DROP_TOOLS
+    names = {t.get("name") for t in tools or [] if isinstance(t, dict) and not _dropped(t)}
     ctx = {"names": names, "vars": {}}
     out = []
     for t in tools or []:
         name = t.get("name") if isinstance(t, dict) else None
-        if name in DROP_TOOLS:
+        if _dropped(t):
             stats["tools"] += 1
             continue
         subs = TOOL_TEXT_SUBS.get(name)
