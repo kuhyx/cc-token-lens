@@ -71,9 +71,9 @@ TOOL_SPECS = {
             "trigger a permission prompt. Shell state (env vars, functions) does not persist; aliases "
             "and functions from the user's profile are loaded.":
                 "- `cd` carries to the next call (main session only) if the command succeeds and ends "
-                "inside the working directories (outside them: back to the start folder; on failure: "
+                "inside the working directories (outside: back to the start folder; on failure: "
                 "unchanged). Prefer absolute paths: `cd` in a compound command can trigger a permission "
-                "prompt. Env vars and functions you set don't persist; the profile's aliases and "
+                "prompt. Your env vars and functions don't persist; the profile's aliases and "
                 "functions are loaded.",
             "- IMPORTANT: Avoid using this tool to run `cat`, `head`, `tail`, `sed`, `awk`, or `echo` "
             "commands, unless explicitly instructed or after you have verified that a dedicated tool "
@@ -145,13 +145,12 @@ TOOL_SPECS = {
                 "the command. Never use words like \"complex\" or \"risk\".\n\nLeave it out only for a "
                 "command that does nothing but read or report, such as ls, grep, cat, git status, git "
                 "diff or a test run.":
-                    "Required for every command that changes anything (writes, moves, renames, edits or "
-                    "deletes files, changes git state, installs, sends data, runs a script or build), "
-                    "even if earlier ones didn't. 5-10 plain active-voice words saying what it does, "
-                    "e.g. rm -rf dist → \"Delete the build output\". Shown to the user, who often doesn't "
-                    "see the command: don't echo the command, flags or paths; never use words like "
-                    "\"complex\" or \"risk\". Omit only for pure read/report commands (ls, grep, cat, git "
-                    "status/diff, a test run).",
+                    "Required if the command changes anything (writes, moves, renames, edits or deletes "
+                    "files, changes git state, installs, sends data, runs a script or build), even if "
+                    "earlier ones didn't; omit only for pure reads/reports (ls, grep, cat, git status/diff, "
+                    "test run). What it does, 5-10 plain active-voice words (rm -rf dist → \"Delete the "
+                    "build output\"). The user reads it, often without the command: no command text, "
+                    "flags or paths, never \"complex\"/\"risk\".",
             },
             # only in some requests (sandbox network allowlist + auto mode); keep the prompt-injection rule
             "allowed_domains": {

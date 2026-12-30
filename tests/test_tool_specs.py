@@ -9,6 +9,7 @@ from helpers import FILES  # noqa: E402
 
 sys.path.insert(0, FILES)
 from cc_strip_rules import strip_tools  # noqa: E402
+from cc_strip_specs import TOOL_SPECS  # noqa: E402
 from cc_strip_specs_files import GIT_LINES  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(__file__), "data", "tools-2.1.356.json")
@@ -55,6 +56,26 @@ class ToolSpecs(unittest.TestCase):
         for fact in ("git rebase -i", "`gh` CLI", "only when the user asks", "branch first", "attribution lines",
                      "real login", "`@types/node`"):
             self.assertIn(fact, out)
+
+    def test_bash_description_param_and_cd_are_short_and_keep_their_facts(self):
+        spec = TOOL_SPECS["Bash"]
+        (orig, new), = [p for p in spec["params"]["description"].items() if p[0].startswith("Required")]
+        cd = next(k for k in spec["lines"] if k.startswith("- `cd`") and "aliases" in k)
+        unmatched = []
+        schema = {"properties": {"description": {"type": "string", "description": orig}}}
+        out = strip_tools([{"name": "Bash", "description": cd, "input_schema": schema}], unmatched)[0][0]
+        self.assertEqual(unmatched, [])
+        self.assertEqual(out["input_schema"]["properties"]["description"]["description"], new)
+        self.assertLess(len(new), 0.7 * len(orig))
+        for fact in ("changes anything", "writes, moves, renames, edits or deletes files", "git state", "installs",
+                     "sends data", "script or build", "even if earlier ones didn't", "pure reads/reports",
+                     "ls, grep, cat, git status/diff, test run", "5-10 plain active-voice words",
+                     "Delete the build output", "The user reads it", "without the command", "no command text",
+                     "flags or paths", '"complex"/"risk"'):
+            self.assertIn(fact, new)
+        for fact in ("main session only", "succeeds", "working directories", "start folder", "unchanged",
+                     "absolute paths", "permission prompt", "don't persist", "profile's aliases"):
+            self.assertIn(fact, out["description"])
 
     def test_end_conversation_kept_once_toolsearch_loaded_it(self):
         """The transcript holds a tool_reference to it: without the definition every later turn is a 400."""
