@@ -12,7 +12,7 @@ const worker = new Worker("worker.js", { type: "module" });
 const waiting = new Map();
 let seq = 0;
 worker.onmessage = ({ data }) => {
-  if (data.progress) return busy(data.progress);
+  if (data.progress) return busy("Reading", data.progress);
   const w = waiting.get(data.id);
   waiting.delete(data.id);
   data.error ? w.reject(new Error(data.error)) : w.resolve(data.ok);
@@ -25,13 +25,25 @@ const ask = (cmd, args) => new Promise((resolve, reject) => {
 
 const S = { sessions: [], path: null, rid: null, data: null, sample: false, colors: {} };
 
-function busy(text) { $("loading").hidden = !text; $("loadtxt").textContent = text || ""; }
+const STEPS = ["Starting", "Reading", "Splitting"];
+/** Shows the wait at this step, `done` (0 to 1) of it over; no step ends the wait. */
+function busy(step, done = 0) {
+  const wait = $("loading");
+  wait.hidden = !step;
+  if (!step) return wait.replaceChildren();
+  // A new bar for each wait: it counts the time from when it is put on the page.
+  const bar = wait.firstChild ?? wait.appendChild(document.createElement("app-progress"));
+  const at = STEPS.indexOf(step);
+  bar.setAttribute("steps", STEPS.join());
+  bar.setAttribute("at", at);
+  bar.setAttribute("value", (at + done) / STEPS.length);
+}
 function fail(err) { busy(""); $("error").hidden = false; $("error").textContent = err.message; }
 const run = (fn) => async (...a) => { $("error").hidden = true; try { await fn(...a); } catch (e) { fail(e); } busy(""); };
 
 // ---- logs -----------------------------------------------------------------
 async function useEntries(entries, note) {
-  busy("⏳ Reading");
+  busy("Reading");
   S.sessions = (await ask("list", { entries })).sort((a, b) => b.mtime - a.mtime);
   $("status").textContent = note;
   $("forget").hidden = S.sample;
@@ -71,7 +83,7 @@ async function fillSessions() {
 async function openSession(path) {
   S.path = path;
   $("sessions").value = path;
-  busy(S.ready ? "⏳ Reading" : "⏳ Starting");
+  busy(S.ready ? "Reading" : "Starting");
   const rows = await ask("open", { path });
   S.ready = true;
   const none = !rows.length;
@@ -93,7 +105,7 @@ async function showRequest(rid) {
   for (const tr of $("requests").children) tr.classList.toggle("is-on", tr.dataset.rid === rid);
   const on = $("requests").querySelector("tr.is-on"), box = $("reqbox");
   if (on) box.scrollTop = on.offsetTop - box.clientHeight / 2;
-  busy("⏳ Splitting");
+  busy("Splitting");
   S.data = await ask("show", { rid, strip: $("strip").checked });
   const groups = S.data.rows.filter((r) => !r.parent);
   S.colors = Object.fromEntries(groups.map((g, i) => [g.id, COLORS[i % COLORS.length]]));

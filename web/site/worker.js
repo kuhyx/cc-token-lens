@@ -59,7 +59,7 @@ const commands = {
       const slice = f.size > 2 * cut ? new Blob([f.slice(0, cut), "\n", f.slice(f.size - cut)]) : f;
       py.FS.writeFile("/title.jsonl", new Uint8Array(await slice.arrayBuffer()));
       out.push({ path: e.path, size: f.size, mtime: e.mtime, title: lens.title("/title.jsonl") });
-      if (out.length % 100 === 0) postMessage({ progress: `⏳ ${out.length}/${entries.length}` });
+      if (out.length % 100 === 0) postMessage({ progress: out.length / entries.length });
     }
     return out;
   },

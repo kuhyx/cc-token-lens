@@ -67,7 +67,7 @@ pre { white-space:pre-wrap; word-break:break-word; max-height:520px; }
 .raw { max-height:900px; }
 .tip { position:fixed; z-index:50; width:320px; pointer-events:none; }
 .tip .tt { font-weight:700; margin:4px 0; }
-.loading { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; background:color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(3px); }
+.loading { padding:24px; position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; background:color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(3px); }
 .watchbar { position:relative; z-index:1; max-width:1280px; margin:0 auto 12px; padding:0 24px; }
 .watch { gap:8px; }
 .wdot { animation:pulse 2s ease-in-out infinite; }

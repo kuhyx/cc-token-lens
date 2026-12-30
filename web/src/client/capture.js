@@ -22,7 +22,9 @@ export async function captureNow(auto, useCache = false) {
   if (auto?.refresh) { if (!auto.stale) watchMsg("⟳ Saved", "busy"); }
   else if (why) watchMsg(`⟳ ${esc(why.join(", ") || "config")}`, "busy");
   // the overlay only for a real wait: a cached answer arrives before it would show
-  const overlay = auto ? null : setTimeout(() => { if (my === seq) $("loading").hidden = false; }, 150);
+  const overlay = auto ? null : setTimeout(() => { if (my !== seq) return;
+    $("loading").innerHTML = '<app-progress aria-label="Capturing"></app-progress>'; $("loading").hidden = false;
+  }, 150);
   $("error").hidden = true;
   const before = S.lastTotal;
   try {
@@ -54,7 +56,7 @@ export async function captureNow(auto, useCache = false) {
     try { S.setup = (await fetch("/api/setup?cwd=" + encodeURIComponent(S.cwd)).then((r) => r.json())).hash || S.setup; } catch {}
   } finally {
     clearTimeout(overlay);
-    if (my === seq) { $("loading").hidden = true; S.busy = false; }
+    if (my === seq) { $("loading").hidden = true; $("loading").replaceChildren(); S.busy = false; }
   }
   if (fromCache && my === seq) captureNow(fromCache);
 }
