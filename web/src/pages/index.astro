@@ -45,7 +45,9 @@ import "../styles/app.css";
       <textarea id="prompt" rows="3" placeholder="✎ Prompt…" aria-label="The prompt you are about to send"></textarea>
     </section>
 
-    <section id="error" class="banner is-danger" hidden></section>
+    <section id="error" class="card" hidden>
+      <p class="list-row is-danger" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17h.01"/></svg><span id="errortext"></span></p>
+    </section>
 
     <section class="hero card" id="hero">
       <div class="hero-left">

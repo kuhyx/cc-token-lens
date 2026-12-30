@@ -189,8 +189,8 @@ importers:
         specifier: ^11.1.14
         version: 11.1.14(astro@7.4.13(yaml@2.9.1))
       '@kuhyx/web-ui':
-        specifier: github:kuhyx/utils#web_ui-v0.10.0&path:/web_ui
-        version: https://codeload.github.com/kuhyx/utils/tar.gz/294c511b0e5a22bdf6b9b234dc4af1388628604b#path:/web_ui(astro@7.4.13(yaml@2.9.1))
+        specifier: github:kuhyx/utils#web_ui-v0.12.0&path:/web_ui
+        version: https://codeload.github.com/kuhyx/utils/tar.gz/354aaa989bae13d82888ac956dd35dfa2570497f#path:/web_ui(astro@7.4.13(yaml@2.9.1))
       astro:
         specifier: ^7.4.13
         version: 7.4.13(yaml@2.9.1)
@@ -575,9 +575,9 @@ packages:
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
 
-  '@kuhyx/web-ui@https://codeload.github.com/kuhyx/utils/tar.gz/294c511b0e5a22bdf6b9b234dc4af1388628604b#path:/web_ui':
-    resolution: {gitHosted: true, integrity: sha512-fJYuoRpeZS0hxsruq9+8WrszbGYN1UmZ/y/9H5W0ex5xbMVutrsMznnqujlE6AsH+xatcR18fL0i/cYg3iyvDg==, path: /web_ui, tarball: https://codeload.github.com/kuhyx/utils/tar.gz/294c511b0e5a22bdf6b9b234dc4af1388628604b}
-    version: 0.10.0
+  '@kuhyx/web-ui@https://codeload.github.com/kuhyx/utils/tar.gz/354aaa989bae13d82888ac956dd35dfa2570497f#path:/web_ui':
+    resolution: {gitHosted: true, integrity: sha512-UAA7C0nABaNBFd9OtABmxWdSWafz78V+ZvJHpSn/xnUpPbxFWR2FMh/lz15MSUeKZGVQfi+5BzOAz5wk834MIg==, path: /web_ui, tarball: https://codeload.github.com/kuhyx/utils/tar.gz/354aaa989bae13d82888ac956dd35dfa2570497f}
+    version: 0.12.0
     engines: {node: '>=24', pnpm: '>=10'}
     peerDependencies:
       astro: 7.5.4
@@ -1980,7 +1980,7 @@ snapshots:
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
-  '@kuhyx/web-ui@https://codeload.github.com/kuhyx/utils/tar.gz/294c511b0e5a22bdf6b9b234dc4af1388628604b#path:/web_ui(astro@7.4.13(yaml@2.9.1))':
+  '@kuhyx/web-ui@https://codeload.github.com/kuhyx/utils/tar.gz/354aaa989bae13d82888ac956dd35dfa2570497f#path:/web_ui(astro@7.4.13(yaml@2.9.1))':
     dependencies:
       astro: 7.4.13(yaml@2.9.1)
 

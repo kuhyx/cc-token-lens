@@ -38,7 +38,7 @@ function busy(step, done = 0) {
   bar.setAttribute("at", at);
   bar.setAttribute("value", (at + done) / STEPS.length);
 }
-function fail(err) { busy(""); $("error").hidden = false; $("error").textContent = err.message; }
+function fail(err) { busy(""); $("error").hidden = false; $("errortext").textContent = err.message; }
 const run = (fn) => async (...a) => { $("error").hidden = true; try { await fn(...a); } catch (e) { fail(e); } busy(""); };
 
 // ---- logs -----------------------------------------------------------------
@@ -120,7 +120,7 @@ async function showRequest(rid) {
 
 function groupHtml(g, items) {
   const [tok, share, , basis] = g.values;
-  return `<details class="grp" style="--tone:${S.colors[g.id]}"><summary><i class="dot"></i><span class="lab">${esc(g.text)}</span><span class="tok">${esc(tok)}</span><span class="share">${esc(share)}%</span><span class="basis">${esc(basis)}</span><span class="bar"><b style="width:${Math.min(100, +share)}%"></b></span></summary>
+  return `<details class="grp" style="--tone:${S.colors[g.id]}"><summary><i class="dot"></i><span class="lab">${esc(g.text)}</span><span class="tok">${esc(tok)}</span><span class="share">${esc(share)}%</span><span class="basis">${esc(basis)}</span><progress value="${Math.min(100, +share)}" max="100" aria-label="${esc(g.text)} ${esc(share)}%"></progress></summary>
     <ul>${items.map((r) => `<li><button class="list-row" data-group="${esc(g.text)}" data-label="${esc(r.text)}"><span>${esc(r.text)}</span><b>${esc(r.values[0])}</b></button></li>`).join("")}</ul></details>`;
 }
 

@@ -46,7 +46,7 @@ function renderCats(m) {
       <div class="catpct">${(100 * c.tok / (m.total || 1)).toFixed(1)}%</div>
       <ul>${items.slice(0, 14).map((x) => `<li class="list-row" data-i="${x.i}" title="${esc(x.note || x.where)}">
           <span class="lab">${esc(x.label)}${x.zero ? ' <em class="pill">⊘ deferred</em>' : ""}</span>
-          <span class="bar"><span style="width:${(100 * x.tok / max).toFixed(1)}%"></span></span>
+          <progress value="${x.tok}" max="${max}" aria-label="${esc(x.label)}"></progress>
           <span class="num">${fmt(x.tok)}</span></li>`).join("")}
         ${items.length > 14 ? `<li class="more">+${items.length - 14} (${fmt(items.slice(14).reduce((a, x) => a + x.tok, 0))})</li>` : ""}
       </ul></div>`;

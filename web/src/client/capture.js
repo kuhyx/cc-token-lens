@@ -51,7 +51,7 @@ export async function captureNow(auto, useCache = false) {
     else watchMsg(`👁️ ${clock(d.capturedAt)}`);
   } catch (e) {
     if (my !== seq) return;
-    $("error").hidden = false; $("error").textContent = "⚠ " + e.message;
+    $("error").hidden = false; $("errortext").textContent = e.message;
     watchMsg(`⚠ Failed ${clock()}`, "bad");
     try { S.setup = (await fetch("/api/setup?cwd=" + encodeURIComponent(S.cwd)).then((r) => r.json())).hash || S.setup; } catch {}
   } finally {

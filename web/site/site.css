@@ -27,7 +27,7 @@ tbody tr { height:48px; }
 .grp .lab { flex:1; min-width:140px; overflow-wrap:anywhere; }
 .grp .tok, .grp .share { font-variant-numeric:tabular-nums; }
 .grp .share, .grp .basis { color:var(--text-muted); font-size:13px; }
-.grp .bar { flex:0 0 100%; }
+.grp progress { flex:0 0 100%; }
 .grp ul { list-style:none; margin:0 0 8px; padding:0 0 0 20px; }
 .grp li .list-row { justify-content:space-between; }
 .grp li span { overflow-wrap:anywhere; min-width:0; }
