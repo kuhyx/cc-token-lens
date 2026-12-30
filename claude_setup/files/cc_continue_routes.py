@@ -346,7 +346,7 @@ def r_headless(ctx):
                          env=ctx["env"], stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
                          **_detach_kw())
     resume = f"cd {ctx['cwd']} && claude --resume {sid}"
-    _notify("Claude continues in the background", f"Log: {log}\nResume: {resume}", ctx["env"])
+    _notify("Claude ▶", f"Background: {log}\n{resume}", ctx["env"])
     return f"headless, log {log}; resume: {resume}"
 
 

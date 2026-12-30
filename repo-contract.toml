@@ -14,6 +14,6 @@ limits = "Reads session logs you pick; no live dry run and no lean-setup install
 label = "TokenLens"
 
 [one_word]
-names = ["Token Lens", "Claude Code"]
-content = ["web/site/sample.py", "web/src/lib/fixed.mjs"]
-reason = "sample.py is an invented session log; fixed.mjs is the reading text and quoted sources under a block"
+names = ["Token Lens", "Claude Code", 'claude "Implement']
+content = ["web/site/sample.py", "web/src/lib/fixed.mjs", "claude_setup/files/cc_asks.py"]
+reason = "sample.py is an invented session log; fixed.mjs is the reading text and quoted sources under a block; cc_asks.py writes a note file that Claude reads"

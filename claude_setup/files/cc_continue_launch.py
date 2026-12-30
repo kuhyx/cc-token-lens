@@ -246,9 +246,8 @@ def settle_agents(transcript: str, handoff: str) -> None:
         print(json.dumps(r), flush=True)  # into launch.json: the gate reads its last line, the route, later
         if r.get("waiting"):  # it can take minutes: say so, or it looks like nothing happens (2026-12-07)
             n, wait = len(r["waiting"]), float(os.environ.get("CC_CONTINUE_SUBAGENT_WAIT", "900"))
-            _notify("Claude: the new session waits for background agents",
-                    f"It opens once the old session's {n} background agent{'s' if n > 1 else ''} hand off "
-                    f"(at most {max(1, int(wait) // 60)} min). Don't start the same work by hand.\n{handoff}",
+            _notify("Claude ⏳",
+                    f"Agents: {n}, ≤ {max(1, int(wait) // 60)} min\n{handoff}",
                     clean_env())
     try:
         from cc_continue_settle import settle
@@ -277,9 +276,9 @@ def main(argv: list[str]) -> int:
     except Exception as e:  # e.g. claude not found: still report, so the gate can retry
         r = {"route": "failed", "detail": f"{e.__class__.__name__}: {e}"}
     if r["route"] == "failed" and not a.dry_run:
-        _notify("Auto-continue failed", f"{r['detail']}\nRun: claude \"Implement {handoff}\"", clean_env())
+        _notify("Claude ✗", f"Failed: {r['detail']}\nclaude \"Implement {handoff}\"", clean_env())
     elif r["route"] not in ("headless", "dry-run"):  # headless sends its own
-        _notify("Claude continues in a new session", f"Opened: {r['detail']}\n{handoff}", clean_env())
+        _notify("Claude ▶", f"Continued: {r['detail']}\n{handoff}", clean_env())
     print(json.dumps(r), flush=True)
     if r["route"] == "takeover":  # the new sessions run under this launcher, on the old terminal
         __import__("cc_continue_takeover").serve()
