@@ -13,7 +13,7 @@ export const POST: APIRoute = async ({ request }) => {
   if (request.headers.get("x-cctl") !== "1") return new Response("forbidden", { status: 403 });
   const { cwd, mode: asked, cached } = await request.json();
   if (typeof cwd !== "string" || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory())
-    return Response.json({ error: `Folder not found: ${cwd}` }, { status: 400 });
+    return Response.json({ error: `Missing: ${cwd}` }, { status: 400 });
   const t0 = Date.now();
   const mode = asked === "print" ? "print" : "interactive";
   const hit = cached ? cachedCapture(cwd, mode, setupFingerprint(cwd).hash) : null;

@@ -54,11 +54,9 @@ export async function buildResponse(cwd, mode, setup) {
     const names = (body.tools || []).filter((t) => t.defer_loading).map((t) => t.name);
     // right after the tool definitions, so the block list stays in wire order
     const at = parts.map((p) => p.cat).lastIndexOf("tools") + 1;
-    parts.splice(at, 0, { cat: "tools", label: "Deferred-loading overhead", where: "added by the API",
+    parts.splice(at, 0, { cat: "tools", label: "Overhead", where: "API",
       exactTok: exact.deferOverhead, fixed: "deferOverhead", est: 0,
-      text: `Not in the request body: the API adds this while at least one tool has defer_loading: true.\n` +
-        `Measured: this request counted with and without its deferred tools (${names.join(", ")}).\n` +
-        `The deferred definitions themselves cost 0.` });
+      text: `Deferred: ${names.join(", ")}` });
   }
   const response = {
     exact,

@@ -4,17 +4,17 @@
 export const PLACEHOLDER = "CCTL_PROMPT_PLACEHOLDER_7f3a";
 
 export const CATS = {
-  prompt:   { name: "Your prompt",            color: "#ff6b81" },
-  claudemd: { name: "CLAUDE.md files",        color: "#b18cff" },
-  tools:    { name: "Tool definitions",       color: "#ffb547" },
-  system:   { name: "System prompt",          color: "#5aa9ff" },
-  context:  { name: "Environment & context",  color: "#3ddc97" },
-  hooks:    { name: "SessionStart hooks",     color: "#c9a26b" },
-  agents:   { name: "Agent types list",       color: "#8fd14f" },
-  skills:   { name: "Skills list",            color: "#ff8bd1" },
-  mcp:      { name: "MCP instructions",       color: "#38d6e8" },
-  deferred: { name: "Deferred-tools list",    color: "#ff9259" },
-  reminders:{ name: "Other reminders",        color: "#e2e86b" },
+  prompt:   { name: "Prompt",            color: "#ff6b81" },
+  claudemd: { name: "CLAUDE.md",        color: "#b18cff" },
+  tools:    { name: "Tools",       color: "#ffb547" },
+  system:   { name: "System",          color: "#5aa9ff" },
+  context:  { name: "Environment",  color: "#3ddc97" },
+  hooks:    { name: "Hooks",     color: "#c9a26b" },
+  agents:   { name: "Agents",       color: "#8fd14f" },
+  skills:   { name: "Skills",            color: "#ff8bd1" },
+  mcp:      { name: "MCP",       color: "#38d6e8" },
+  deferred: { name: "Deferred",    color: "#ff9259" },
+  reminders:{ name: "Reminders",        color: "#e2e86b" },
   header:   { name: "Header",                 color: "#9aa7bd" },
 };
 
@@ -78,7 +78,7 @@ const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 function classifyReminder(rem) {
   const heads = [...rem.matchAll(CLAUDEMD)];
   if (heads.length) {
-    const out = [{ cat: "claudemd", label: "CLAUDE.md preamble", text: rem.slice(0, heads[0].index) }];
+    const out = [{ cat: "claudemd", label: "Preamble", text: rem.slice(0, heads[0].index) }];
     heads.forEach((h, i) => {
       const end = i + 1 < heads.length ? heads[i + 1].index : rem.length;
       out.push({ cat: "claudemd", label: h[1].replace(/^\/home\/[^/]+/, "~"), sub: h[2] || "", text: rem.slice(h.index, end) });
@@ -111,7 +111,7 @@ function userText(text) {
   return out;
 }
 function promptPart(t) {
-  return { cat: "prompt", label: "Your prompt", text: t, isPrompt: t.includes(PLACEHOLDER) };
+  return { cat: "prompt", label: "Prompt", text: t, isPrompt: t.includes(PLACEHOLDER) };
 }
 
 // System-block filter (same regex as SYSTEM_STRIP_RE in lens_util.py).
@@ -155,9 +155,7 @@ export function segmentRequest(body, { stripSystem = false } = {}) {
     const { cache_control, ...clean } = t;
     if (t.defer_loading) {
       push({ cat: "tools", label: t.name, text: JSON.stringify(clean, null, 1), zero: true,
-        note: "deferred: the full definition is sent in the request, but the API keeps it out of the " +
-          "model's context, so it costs 0 until ToolSearch fetches it (while any tool is deferred, " +
-          "the API adds a flat overhead, shown as \"Deferred-loading overhead\")" }, "tools");
+        note: "deferred" }, "tools");
     } else push({ cat: "tools", label: t.name, text: JSON.stringify(clean, null, 1),
       ...(MERGE_CANDIDATES.has(t.name) && { fixed: "separateTool" }) }, "tools");
   });
@@ -168,12 +166,12 @@ export function segmentRequest(body, { stripSystem = false } = {}) {
   sys.forEach((b, i) => {
     const txt = texts[i];
     if (!txt.trim()) return; // block was entirely stripped
-    if (txt.startsWith("x-anthropic-billing-header")) push({ cat: "header", label: "Billing header", text: txt }, `system[${i}]`);
+    if (txt.startsWith("x-anthropic-billing-header")) push({ cat: "header", label: "Billing", text: txt }, `system[${i}]`);
     // Only Claude Code's own identity block; a short custom system prompt
     // (--system-prompt-file) is the system prompt, not a header.
     // (interactive: "You are Claude Code, …"; claude -p: "You are a Claude agent, built on …")
     else if (orig[i].length < 300 && i < 3 && /^You are (Claude Code\b|a Claude agent, built on Anthropic's Claude Agent SDK)/.test(orig[i]))
-      push({ cat: "header", label: "Identity line", text: txt, fixed: "identity" }, `system[${i}]`);
+      push({ cat: "header", label: "Identity", text: txt, fixed: "identity" }, `system[${i}]`);
     else for (const [title, part] of splitHeadings(txt)) push({ cat: "system", label: title, text: part }, `system[${i}]`);
   });
   (body.messages || []).forEach((m, mi) => {

@@ -12,5 +12,6 @@ mkdir -p "$out/py"
 cp web/site/{index.html,site.css,app.js,pick.js,store.js,worker.js} web/src/styles/app.css \
   web/src/lib/squarify.js "$out/"
 cp "$ui" "$out/"
+cp web/node_modules/@kuhyx/web-ui/dist/{tips,tip-demos}.js "$out/"
 cp web/site/lens_site.py lens_{session,breakdown,segments,util,proxy,gui_view}.py "$out/py/"
 python3 web/site/sample.py "$out/sample"

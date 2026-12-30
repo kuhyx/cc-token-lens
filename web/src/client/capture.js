@@ -19,8 +19,8 @@ export async function captureNow(auto, useCache = false) {
   S.busy = true; S.pending = null;
   const why = auto && auto.changed ? auto.changed : null;
   let fromCache = null;
-  if (auto?.refresh) { if (!auto.stale) watchMsg("Showing the saved capture · refreshing…", "busy"); }
-  else if (why) watchMsg(`Setup changed (${esc(why.join(", ") || "config")}) — re-capturing…`, "busy");
+  if (auto?.refresh) { if (!auto.stale) watchMsg("⟳ Saved", "busy"); }
+  else if (why) watchMsg(`⟳ ${esc(why.join(", ") || "config")}`, "busy");
   // the overlay only for a real wait: a cached answer arrives before it would show
   const overlay = auto ? null : setTimeout(() => { if (my === seq) $("loading").hidden = false; }, 150);
   $("error").hidden = true;
@@ -44,13 +44,13 @@ export async function captureNow(auto, useCache = false) {
     S.lastTotal = current().total;
     if (why) {
       const delta = before == null ? "" : ` · ${S.lastTotal - before >= 0 ? "+" : "−"}${fmt(Math.abs(S.lastTotal - before))} tokens`;
-      watchMsg(`Auto-refreshed ${clock()} — ${esc(why.join(", ") || "setup")} changed${delta}`, "fresh");
-    } else if (d.stale) watchMsg(`Showing the capture from ${clock(d.capturedAt)} (setup changed since) · refreshing…`, "busy");
-    else watchMsg(`Watching your Claude Code setup · captured ${clock(d.capturedAt)}`);
+      watchMsg(`✓ ${clock()} · ${esc(why.join(", ") || "setup")}${delta}`, "fresh");
+    } else if (d.stale) watchMsg(`⟳ ${clock(d.capturedAt)}`, "busy");
+    else watchMsg(`👁️ ${clock(d.capturedAt)}`);
   } catch (e) {
     if (my !== seq) return;
     $("error").hidden = false; $("error").textContent = "⚠ " + e.message;
-    watchMsg(`Capture failed ${clock()} — will retry on the next setup change`, "bad");
+    watchMsg(`⚠ Failed ${clock()}`, "bad");
     try { S.setup = (await fetch("/api/setup?cwd=" + encodeURIComponent(S.cwd)).then((r) => r.json())).hash || S.setup; } catch {}
   } finally {
     clearTimeout(overlay);

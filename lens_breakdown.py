@@ -43,7 +43,7 @@ class SegmentsMixin:
         segs: list[Segment] = []
         system, tools, msgs = self.wire_body(rid)
         if system is None:
-            segs.append(Segment("Missing", "System prompt + tools", "[shape not found]"))
+            segs.append(Segment("Missing", "System · Tools", "[missing]"))
         else:
             if isinstance(system, str):
                 system = [{"type": "text", "text": system}]
@@ -53,28 +53,25 @@ class SegmentsMixin:
                 if not txt.strip():
                     continue
                 if i == 0 and len(txt) < 400:
-                    segs.append(Segment("Header", "System block 0 (identity header)", txt))
+                    segs.append(Segment("Header", "Block 0", txt))
                     continue
                 for title, part in split_headings(txt):
-                    segs.append(Segment("System prompt", f"Block {i}: {title}", part))
+                    segs.append(Segment("System", f"Block {i}: {title}", part))
         for tool in tools:
             name = tool.get("name", "?")
             txt = json.dumps(tool, ensure_ascii=False, indent=1)
             if tool.get("defer_loading"):
-                s = Segment("Tool definitions (deferred: sent, not in context)", name, txt)
+                s = Segment("Deferred", name, txt)
                 s.est = 0.0
                 s.kind = "deferred"
                 segs.append(s)
             else:
-                segs.append(Segment(f"Tool definition: {name}", f"{name} (definition)", txt))
+                segs.append(Segment(f"Definition: {name}", name, txt))
         deferred = [t.get("name", "?") for t in tools if t.get("defer_loading")]
         if deferred:  # the API's own block: kept like a measured part, not scaled
-            s = Segment("Deferred-loading overhead (added by the API)", "flat overhead",
-                        "Not in the request body: the API adds this while at least one tool has "
-                        f"defer_loading: true ({', '.join(deferred)}).\n"
-                        f"{DEFER_OVERHEAD} tokens, measured with count_tokens on 2026-11-29; the same "
-                        "whatever tools are deferred and however many. The deferred definitions "
-                        "themselves cost 0.")
+            s = Segment("Overhead", "flat",
+                        f"defer_loading: {', '.join(deferred)}\n"
+                        f"{DEFER_OVERHEAD} · count_tokens · 2026-11-29")
             s.measured = float(DEFER_OVERHEAD)
             s.kind = "overhead"
             segs.append(s)
@@ -92,7 +89,7 @@ class SegmentsMixin:
         out = []
         tag = f"#{idx} {role}"
         if m.get("_missing"):
-            return [Segment("Missing", f"{tag}: not reconstructable", str(content))]
+            return [Segment("Missing", f"{tag}: missing", str(content))]
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
         if role == "assistant":
@@ -104,22 +101,21 @@ class SegmentsMixin:
             for c in content or []:
                 ct = c.get("type")
                 if ct == "thinking":
-                    parts.append(Segment("Assistant thinking (earlier turns)", f"{tag} thinking",
-                                         c.get("thinking") or "[thinking content is encrypted; "
-                                         "only its signature is stored locally]"))
+                    parts.append(Segment("Thinking", f"{tag} thinking",
+                                         c.get("thinking") or "[encrypted]"))
                     parts[-1].is_thinking = True
                 elif ct == "redacted_thinking":
-                    parts.append(Segment("Assistant thinking (earlier turns)", f"{tag} redacted thinking",
-                                         "[redacted thinking]"))
+                    parts.append(Segment("Thinking", f"{tag} redacted",
+                                         "[redacted]"))
                     parts[-1].is_thinking = True
                 elif ct == "text":
-                    parts.append(Segment("Assistant text (earlier turns)", f"{tag} text", c.get("text", "")))
+                    parts.append(Segment("Replies", f"{tag} text", c.get("text", "")))
                 elif ct == "tool_use":
                     nm = c.get("name", "?")
-                    parts.append(Segment(f"Tool call: {nm}", f"{tag} call {nm}",
+                    parts.append(Segment(f"Call: {nm}", f"{tag} call {nm}",
                                          json.dumps(c.get("input"), ensure_ascii=False, indent=1)))
                 else:
-                    parts.append(Segment("Assistant other", f"{tag} {ct}",
+                    parts.append(Segment("Other", f"{tag} {ct}",
                                          json.dumps(c, ensure_ascii=False)[:20000]))
             for p in parts:
                 p.est = estimate_tokens(p.text)
@@ -142,7 +138,7 @@ class SegmentsMixin:
                 out.extend(classify_user_text(role, tag, c.get("text", "")))
             elif ct == "tool_result":
                 nm = self.tool_names.get(c.get("tool_use_id"), "?")
-                out.append(Segment(f"Tool result: {nm}", f"{tag} result of {nm}",
+                out.append(Segment(f"Result: {nm}", f"{tag} result: {nm}",
                                    flatten_content(c.get("content"))))
             elif ct == "image":
                 s = Segment("Images", f"{tag} image", "[image]")

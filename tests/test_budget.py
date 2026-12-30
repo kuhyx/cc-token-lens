@@ -114,7 +114,7 @@ class Auto(unittest.TestCase):
         _, st = self.auto(grown, at=300)
         (task,) = self.board.tasks
         self.assertEqual((task["repo"], task["title"]),
-                         ("me/lens", "First request is over the 2300-token budget: interactive 2350, print 2331"))
+                         ("me/lens", "Budget 2300: interactive 2350, print 2331"))
         self.assertIn("+tool Bash: and a new paragraph", task["body"])
         self.assertIn("interactive: 2350 tokens (last within budget: 2287)", task["body"])
         self.assertEqual((st["task"]["note"], st["tell"]), ("note1", False))

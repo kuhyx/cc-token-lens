@@ -189,8 +189,8 @@ importers:
         specifier: ^11.1.14
         version: 11.1.14(astro@7.4.13(yaml@2.9.1))
       '@kuhyx/web-ui':
-        specifier: github:kuhyx/utils#web_ui-v0.7.0&path:/web_ui
-        version: https://codeload.github.com/kuhyx/utils/tar.gz/cd8b4dac061490597f64068b160f1c2bd062e74a#path:/web_ui(astro@7.4.13(yaml@2.9.1))
+        specifier: github:kuhyx/utils#web_ui-v0.9.0&path:/web_ui
+        version: https://codeload.github.com/kuhyx/utils/tar.gz/90eda23846f59fbdf4f74d52783700d0f5023bdf#path:/web_ui(astro@7.4.13(yaml@2.9.1))
       astro:
         specifier: ^7.4.13
         version: 7.4.13(yaml@2.9.1)
@@ -575,12 +575,12 @@ packages:
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
 
-  '@kuhyx/web-ui@https://codeload.github.com/kuhyx/utils/tar.gz/cd8b4dac061490597f64068b160f1c2bd062e74a#path:/web_ui':
-    resolution: {gitHosted: true, integrity: sha512-pei0h/Bl7go95l7wkJkZKwbJ33RF08z7CoZ7WcrqKDdBpE/z6MgZ6h+c8dFTHpMRnedwMQXWL8D9Dce01DEZqw==, path: /web_ui, tarball: https://codeload.github.com/kuhyx/utils/tar.gz/cd8b4dac061490597f64068b160f1c2bd062e74a}
-    version: 0.7.0
+  '@kuhyx/web-ui@https://codeload.github.com/kuhyx/utils/tar.gz/90eda23846f59fbdf4f74d52783700d0f5023bdf#path:/web_ui':
+    resolution: {gitHosted: true, integrity: sha512-L23TBKR4t2quO83Az69JWZsaFK4veKG/zMsojadSr2P3AkQWpet6WuUH/yZiameqQ7+F+eiM1XfcFEivkBafgg==, path: /web_ui, tarball: https://codeload.github.com/kuhyx/utils/tar.gz/90eda23846f59fbdf4f74d52783700d0f5023bdf}
+    version: 0.9.0
     engines: {node: '>=24', pnpm: '>=10'}
     peerDependencies:
-      astro: 7.5.3
+      astro: 7.5.4
 
   '@napi-rs/wasm-runtime@1.2.6':
     resolution: {integrity: sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw==}
@@ -1980,7 +1980,7 @@ snapshots:
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
-  '@kuhyx/web-ui@https://codeload.github.com/kuhyx/utils/tar.gz/cd8b4dac061490597f64068b160f1c2bd062e74a#path:/web_ui(astro@7.4.13(yaml@2.9.1))':
+  '@kuhyx/web-ui@https://codeload.github.com/kuhyx/utils/tar.gz/90eda23846f59fbdf4f74d52783700d0f5023bdf#path:/web_ui(astro@7.4.13(yaml@2.9.1))':
     dependencies:
       astro: 7.4.13(yaml@2.9.1)
 

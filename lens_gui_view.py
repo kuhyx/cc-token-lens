@@ -8,8 +8,7 @@ from collections import defaultdict
 from lens_util import fmt
 
 # breakdown tree's basis column for a group whose segments are all one kind
-GROUP_BASIS = {"measured": "measured", "deferred": "sent, not in context",
-               "overhead": "API overhead, measured once"}
+GROUP_BASIS = {"measured": "✓ measured", "deferred": "⊘ deferred", "overhead": "+ overhead"}
 
 
 # --------------------------------------------------------------------------
@@ -39,11 +38,10 @@ class ViewMixin:
                 fmt(r.total_in) if r.usage else "?", fmt(u.get("cache_read_input_tokens") or 0),
                 fmt(u.get("cache_creation_input_tokens") or 0), fmt(u.get("input_tokens") or 0),
                 fmt(r.out) if r.usage else "?"))
-        self.rtree.insert("", 0, iid="__ALL__", values=("Σ", "", f"ALL {len(s.requests)} requests",
+        self.rtree.insert("", 0, iid="__ALL__", values=("Σ", "", f"{len(s.requests)} requests",
                                                    fmt(tin), fmt(tcr), fmt(tcw), fmt(tunc), fmt(tout)))
         if not s.requests:
-            self.show_message(f"No api-request records in this transcript.\n\n{s.path}\n\nOnly sessions "
-                         "from Claude Code versions that log request shapes can be inspected.")
+            self.show_message(f"∅ Empty\n\n{s.path}")
             return
         if keep_sel and sel and self.rtree.exists(sel[0]):
             self.rtree.selection_set(sel[0])
@@ -78,12 +76,10 @@ class ViewMixin:
                 total += r.total_in
                 out += r.out
             self.fill_breakdown(groups, items, total, None)
-            self.write_summary(groups, total, out, None, all_mode=True)
+            self.write_summary(total, out, None, all_mode=True)
             last = list(s.requests)[-1]
             segs = s.segments(last)
-            self.write_content(segs, s.requests[last], note="(showing content of the LAST request; Σ row "
-                          "sums every request — the same CLAUDE.md/tools are re-sent each time, mostly "
-                          "from cache)\n\n")
+            self.write_content(segs, s.requests[last], note=f"▼ Latest: #{len(s.requests)}\n\n")
             return
         req = s.requests[rid]
         segs = s.segments(rid)
@@ -93,7 +89,7 @@ class ViewMixin:
             groups[sg.group] += sg.tokens
             items[sg.group][sg.label] += sg.tokens
         self.fill_breakdown(groups, items, req.total_in, segs)
-        self.write_summary(groups, req.total_in, req.out, req)
+        self.write_summary(req.total_in, req.out, req)
         self.write_content(segs, req)
 
     def fill_breakdown(self, groups, items, total, segs):
@@ -110,40 +106,24 @@ class ViewMixin:
                 self.btree.insert(gid, "end", iid=f"{gid}|{lab}", text=lab,
                              values=(fmt(tv), f"{100*tv/denom:.1f}", "▏" + "▇" * int(40 * tv / denom), ""))
 
-    def write_summary(self, groups, total, out, req, all_mode=False):
-        top = sorted(groups.items(), key=lambda kv: -kv[1])
+    def write_summary(self, total, out, req, all_mode=False):
         if all_mode:
-            head = (f"Whole session: {fmt(total)} input tokens across {len(self.state['session'].requests)} API calls "
-                    f"+ {fmt(out)} output tokens.\n")
+            head = f"Σ {len(self.state['session'].requests)}× · ↑ {fmt(total)} · ↓ {fmt(out)}\n"
         else:
             u = req.usage or {}
-            head = (f"This API call: {fmt(total)} input tokens (EXACT, from API usage: "
-                    f"{fmt(u.get('cache_read_input_tokens') or 0)} cache read + "
-                    f"{fmt(u.get('cache_creation_input_tokens') or 0)} cache write + "
-                    f"{fmt(u.get('input_tokens') or 0)} uncached) → {fmt(out)} output tokens. "
-                    f"Model {req.model}, source {req.source}.\n")
+            head = (f"↑ {fmt(total)} (↺ {fmt(u.get('cache_read_input_tokens') or 0)} · "
+                    f"✎ {fmt(u.get('cache_creation_input_tokens') or 0)} · "
+                    f"∅ {fmt(u.get('input_tokens') or 0)}) · ↓ {fmt(out)} · {req.model} · {req.source}\n")
             if not req.usage:
-                head = "No usage recorded for this call (aborted / side query); numbers below are raw estimates.\n"
+                head = "⚠ Estimate\n"
             if req.missing:
-                head += f"⚠ {req.missing} message(s) could not be reconstructed.\n"
+                head += f"⚠ Missing: {req.missing}\n"
             if req.proxy:
-                head += (f"Sent via cc_strip_proxy, shown as sent: removed {req.proxy.get('env', 0)} "
-                         f"Environment message(s), {req.proxy.get('email', 0)} userEmail reminder(s), "
-                         f"{req.proxy.get('tools', 0)} tool definition(s), and reworded "
-                         f"{req.proxy.get('text', 0)} tool text(s) and "
-                         f"{req.proxy.get('identity', 0)} identity line(s).\n")
-        parts = [f"{fmt(v)} on {g}" for g, v in top[:8]]
-        body = ("Your session spends " if all_mode else "This request spends ") + ", ".join(parts)
-        if len(top) > 8:
-            body += f", {fmt(sum(v for _, v in top[8:]))} on {len(top)-8} other things"
-        body += f" — in total {fmt(sum(groups.values()))} tokens.\n"
-        note = ("Totals are exact. Earlier assistant turns use the exact output_tokens the API reported for them. "
-                "Other parts are a local estimate scaled to the exact total (Claude's tokenizer isn't public).")
+                removed = sum(req.proxy.get(k, 0) for k in ("env", "email", "tools"))
+                reworded = sum(req.proxy.get(k, 0) for k in ("text", "identity"))
+                head += f"✂ Proxy: −{removed} ✎ {reworded}\n"
         self.summary.insert("end", head, ("b",))
-        self.summary.insert("end", body)
-        self.summary.insert("end", note, ("dim",))
         self.summary.tag_configure("b", font=("DejaVu Sans", 10, "bold"))
-        self.summary.tag_configure("dim", foreground="#666")
 
     def write_content(self, segs, req, note=""):
         self.content.configure(state="normal")
@@ -151,7 +131,7 @@ class ViewMixin:
             self.content.insert("end", note)
         cur_group = None
         sec = 0
-        self.content.insert("end", f" ━━ API PARAMS ━━ {json.dumps(req.params, ensure_ascii=False)}\n", ("hdr",))
+        self.content.insert("end", f" ━━ Params ━━ {json.dumps(req.params, ensure_ascii=False)}\n", ("hdr",))
         for sg in segs:
             if sg.label.startswith("#") or sg.group != cur_group:
                 pass
@@ -160,9 +140,8 @@ class ViewMixin:
             self.content.mark_set(mark, "end-1c")
             self.content.mark_gravity(mark, "left")
             sg._mark = mark
-            basis = {"measured": "measured", "deferred": "deferred: sent, not in context (0 tokens)",
-                     "overhead": "added by the API, measured once"}.get(sg.kind, "≈")
-            self.content.insert("end", f" ━━ [{sg.group}] {sg.label} — {fmt(sg.tokens)} tok ({basis}) ━━\n", ("hdr",))
+            basis = GROUP_BASIS.get(sg.kind, "≈").split()[0]
+            self.content.insert("end", f" ━━ {sg.group} · {sg.label} · {fmt(sg.tokens)} {basis} ━━\n", ("hdr",))
             self.content.insert("end", sg.text if sg.text.endswith("\n") else sg.text + "\n")
         self.state["segs"] = segs
 

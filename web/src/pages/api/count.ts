@@ -9,7 +9,7 @@ export const POST: APIRoute = async ({ request }) => {
   const { prompt } = await request.json();
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 200000)
     return Response.json({ error: "prompt must be a non-empty string" }, { status: 400 });
-  if (!last.body) return Response.json({ error: "nothing captured yet" }, { status: 409 });
+  if (!last.body) return Response.json({ error: "uncaptured" }, { status: 409 });
   try {
     return Response.json({ prompt, total: await countTokens(withPromptBody(last.body, prompt), last.req) });
   } catch (e: any) {

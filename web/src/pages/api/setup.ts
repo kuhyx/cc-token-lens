@@ -6,6 +6,6 @@ import { setupFingerprint } from "../../lib/setup.mjs";
 // and re-captures by itself when it changes.
 export const GET: APIRoute = ({ url }) => {
   const cwd = url.searchParams.get("cwd") || "";
-  if (!cwd || !fs.existsSync(cwd)) return Response.json({ error: "no such folder" }, { status: 400 });
+  if (!cwd || !fs.existsSync(cwd)) return Response.json({ error: "Missing" }, { status: 400 });
   return Response.json(setupFingerprint(cwd), { headers: { "cache-control": "no-store" } });
 };

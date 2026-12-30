@@ -3,20 +3,27 @@ import { FIXED } from "../lib/fixed.mjs";
 import { CATS } from "../lib/segment.mjs";
 import { $, S, esc, fmt } from "./state.js";
 
+// The pill on a block that stays in the request, by its `fixed` key.
+const BADGES = {
+  identity: ["🔒", "required"],
+  separateTool: ["🧩", "separate"],
+  deferOverhead: ["📏", "measured"],
+};
+
 function blockHtml(p) {
   const col = CATS[p.cat].color;
   const open = p.cat === "prompt" || p.cat === "claudemd";
-  const text = p.isPrompt && !S.prompt ? "(empty — type your prompt above)" : p.text;
+  const text = p.isPrompt && !S.prompt ? "∅ Empty" : p.text;
   const fx = p.fixed && FIXED[p.fixed];
   return `<details class="blk card has-tone" id="blk-${p.i}" style="--tone:${col}" ${open ? "open" : ""}>
     <summary><i class="dot"></i><span class="cat">${esc(CATS[p.cat].name)}</span><span class="lab">${esc(p.label)}</span>
-      ${fx ? `<span class="pill is-warning">${fx.icon || "🔒"} ${esc(fx.badge)}</span>` : ""}
-      <span class="where">${esc(p.where)}</span><span class="tok">${p.zero ? "0 · sent, not in context" : (p.exactTok != null ? "" : "≈ ") + fmt(p.tok)}</span></summary>
+      ${fx ? `<span class="pill is-warning">${BADGES[p.fixed].join(" ")}</span>` : ""}
+      <span class="where">${esc(p.where)}</span><span class="tok">${p.zero ? "0 · ⊘ deferred" : (p.exactTok != null ? "" : "≈ ") + fmt(p.tok)}</span></summary>
     <pre>${esc(text)}</pre>${fx ? fixedHtml(fx) : ""}</details>`;
 }
 function fixedHtml(fx) {
   return `<div class="why">
-    <p><b>${esc(fx.heading || "Why it can't be removed.")}</b> ${esc(fx.why)}</p>
+    <p><b>Why</b> ${esc(fx.why)}</p>
     <p><b>Evidence</b></p><ul>${fx.proof.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
     ${fx.sources.length ? "<p><b>Sources</b></p>" : ""}${fx.sources.map((s) => `<div class="src">
       <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a> <span class="url">${esc(s.url)}</span>

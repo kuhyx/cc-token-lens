@@ -7,6 +7,7 @@ main > *, #result > * { min-width:0; }
 select { width:100%; }
 .picks { display:flex; flex-wrap:wrap; gap:10px; }
 .privacy { margin:12px 0 4px; }
+.paths { display:flex; flex-wrap:wrap; gap:4px 18px; }
 .status { margin:8px 0 0; font-weight:600; }
 .status:empty { display:none; }
 .checks { display:flex; flex-wrap:wrap; gap:4px 22px; margin-top:8px; }
@@ -18,8 +19,7 @@ table { width:100%; font-variant-numeric:tabular-nums; }
 #result th.src, #result td.src { text-align:left; white-space:normal; overflow-wrap:anywhere; }
 tbody tr { height:48px; }
 #summary p { margin:0 0 8px; }
-#summary p.b { font-weight:700; }
-#summary p.dim { color:var(--text-muted); font-size:13px; margin:0; }
+#summary p.b { font-weight:700; white-space:pre-line; }
 .treemap .tile { padding:4px 6px; text-align:left; overflow:hidden; }
 #tree { margin-top:14px; }
 .grp { border-top:1px solid var(--border); }

@@ -80,7 +80,7 @@ function watchTrustPrompt(child, cwd, finish) {
     seen = (seen + chunk.toString("utf8")).slice(-8000);
     if (asked || !screen().includes("Itrustthisfolder")) return;
     asked = true;
-    if (!isHome) return finish(new Error("Claude Code asks whether to trust this folder. Open Claude Code there once, answer Yes, then re-capture."));
+    if (!isHome) return finish(new Error(`Untrusted: ${cwd}`));
     // The prompt draws before it reads keys: press Down until "Yes" is selected, then Enter.
     let tries = 0;
     const tick = setInterval(() => {

@@ -141,21 +141,21 @@ _REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 def classify_user_text(role, tag, text):
     if role == "system":
         first = text.strip().split("\n", 1)[0].lstrip("# ")[:60]
-        return [Segment("System messages (mid-conversation)", f"{tag}: {first}", text)]
+        return [Segment("Notices", f"{tag}: {first}", text)]
     out = []
     pos = 0
     for m in _REMINDER.finditer(text):
         before = text[pos:m.start()]
         if before.strip():
-            out.append(Segment("Your prompts", f"{tag} your text", before))
+            out.append(Segment("Prompts", f"{tag} text", before))
         out.extend(classify_reminder(tag, m.group(0)))
         pos = m.end()
     rest = text[pos:]
     if rest.strip() or not out:
         if rest.lstrip().startswith("<command-") or rest.lstrip().startswith("<local-command"):
-            out.append(Segment("Slash commands / local output", f"{tag} command", rest))
+            out.append(Segment("Commands", f"{tag} command", rest))
         else:
-            out.append(Segment("Your prompts", f"{tag} your text", rest))
+            out.append(Segment("Prompts", f"{tag} text", rest))
     return out
 
 
@@ -164,10 +164,10 @@ def classify_reminder(tag, rem):
     if heads:
         out = []
         pre = rem[:heads[0].start()]
-        out.append(Segment("CLAUDE.md / memory", f"{tag} CLAUDE.md preamble", pre))
+        out.append(Segment("CLAUDE.md", f"{tag} preamble", pre))
         for i, h in enumerate(heads):
             end = heads[i + 1].start() if i + 1 < len(heads) else len(rem)
-            out.append(Segment("CLAUDE.md / memory", f"{tag} {h.group(1)}", rem[h.start():end]))
+            out.append(Segment("CLAUDE.md", f"{tag} {h.group(1)}", rem[h.start():end]))
         return out
     body = rem[len("<system-reminder>"):].strip()
     first = ""
@@ -180,13 +180,13 @@ def classify_reminder(tag, rem):
         first = body.split("\n", 1)[0][:60]
     low = body[:400].lower()
     if "skill" in low and ("available" in low or "following skills" in low):
-        grp = "Skills listing"
+        grp = "Skills"
     elif "deferred tool" in low or "available via toolsearch" in low:
-        grp = "Deferred tools listing"
+        grp = "ToolSearch"
     elif "mcp" in low and "instructions" in low:
-        grp = "MCP server instructions"
+        grp = "MCP"
     else:
-        grp = "System reminders / context"
+        grp = "Reminders"
     return [Segment(grp, f"{tag} reminder: {first[:60]}", rem)]
 
 

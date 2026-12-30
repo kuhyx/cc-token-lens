@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -19,7 +20,7 @@ class LensApp(ViewMixin):
 
     def __init__(self):
         self.root = tk.Tk()
-        self.root.title("cc-token-lens — Claude Code request inspector (offline)")
+        self.root.title("cc-token-lens")
         self.root.geometry("1600x950")
         style = ttk.Style()
         try:
@@ -39,11 +40,11 @@ class LensApp(ViewMixin):
         outer.add(left, weight=1)
         sf = ttk.Frame(left)
         sf.pack(fill="x")
-        ttk.Label(sf, text="Filter:").pack(side="left")
+        ttk.Label(sf, text="⌕ Filter ").pack(side="left")
         self.filt = tk.StringVar()
         ttk.Entry(sf, textvariable=self.filt).pack(side="left", fill="x", expand=True)
         self.show_sub = tk.BooleanVar(value=False)
-        ttk.Checkbutton(sf, text="subagents", variable=self.show_sub, command=lambda: self.fill_sessions()).pack(side="left")
+        ttk.Checkbutton(sf, text="↳ Subagents", variable=self.show_sub, command=lambda: self.fill_sessions()).pack(side="left")
         self.stree = ttk.Treeview(left, columns=("when", "size", "title"), show="headings", selectmode="browse")
         for c, w, t in (("when", 120, "Modified"), ("size", 70, "Size"), ("title", 330, "Session")):
             self.stree.heading(c, text=t)
@@ -59,7 +60,7 @@ class LensApp(ViewMixin):
         self.rtree = ttk.Treeview(mid, columns=("n", "time", "src", "in", "cr", "cw", "unc", "out"),
                              show="headings", selectmode="browse")
         for c, w, t in (("n", 40, "#"), ("time", 70, "Time"), ("src", 150, "Source"), ("in", 80, "Input"),
-                        ("cr", 75, "Cache rd"), ("cw", 70, "Cache wr"), ("unc", 55, "Uncached"),
+                        ("cr", 75, "↺ Read"), ("cw", 70, "✎ Write"), ("unc", 55, "Uncached"),
                         ("out", 60, "Output")):
             self.rtree.heading(c, text=t)
             self.rtree.column(c, width=w, anchor="e" if c not in ("src", "time") else "w", stretch=(c == "src"))
@@ -73,11 +74,11 @@ class LensApp(ViewMixin):
         outer.add(right, weight=3)
         top = ttk.Frame(right)
         right.add(top, weight=2)
-        self.summary = tk.Text(top, height=7, wrap="word", font=("DejaVu Sans", 10), relief="flat",
+        self.summary = tk.Text(top, height=3, wrap="word", font=("DejaVu Sans", 10), relief="flat",
                           background="#f4f4f4")
         self.summary.pack(fill="x")
         self.btree = ttk.Treeview(top, columns=("tok", "pct", "bar", "src"), show="tree headings")
-        self.btree.heading("#0", text="Where the input tokens went")
+        self.btree.heading("#0", text="▤ Part")
         self.btree.column("#0", width=420)
         for c, w, t in (("tok", 90, "Tokens"), ("pct", 60, "%"), ("bar", 220, ""), ("src", 90, "Basis")):
             self.btree.heading(c, text=t)
@@ -91,16 +92,16 @@ class LensApp(ViewMixin):
         right.add(bottom, weight=3)
         bar = ttk.Frame(bottom)
         bar.pack(fill="x")
-        ttk.Label(bar, text="Exact content sent in this request (click a row above to jump):").pack(side="left")
+        ttk.Label(bar, text="▤ Content").pack(side="left")
         self.find_var = tk.StringVar()
-        ttk.Button(bar, text="Copy all", command=lambda: (self.root.clipboard_clear(),
+        ttk.Button(bar, text="⧉ Copy", command=lambda: (self.root.clipboard_clear(),
                                                           self.root.clipboard_append(self.content.get("1.0", "end")))).pack(side="right")
         fe = ttk.Entry(bar, textvariable=self.find_var, width=24)
         fe.pack(side="right")
-        ttk.Label(bar, text="Find:").pack(side="right")
+        ttk.Label(bar, text="⌕ Find ").pack(side="right")
         self.strip_var = tk.BooleanVar(value=lens_util.STRIP_SYSTEM)
 
-        ttk.Checkbutton(bar, text="Strip system regex", variable=self.strip_var,
+        ttk.Checkbutton(bar, text="✂ Strip", variable=self.strip_var,
                         command=self.on_strip_toggle).pack(side="right", padx=8)
         self.content = tk.Text(bottom, wrap="word", font=mono, undo=False)
         csb = ttk.Scrollbar(bottom, command=self.content.yview)
@@ -161,7 +162,7 @@ class LensApp(ViewMixin):
             n += 1
             if n >= 1500:
                 break
-        self.status.config(text=f"{len(self.state['files'])} transcript files • 0 tokens used, everything is read locally")
+        self.status.config(text=f"▤ {len(self.state['files'])} · ⌂ Local")
 
     def load_titles(self):
         for mt, size, f, sub in self.state["files"][:400]:
@@ -192,7 +193,7 @@ class LensApp(ViewMixin):
                 changed = s.refresh()
             except Exception as ex:  # keep GUI alive
                 changed = False
-                self.status.config(text=f"refresh error: {ex}")
+                self.status.config(text=f"⚠ Refresh: {ex}")
             if changed:
                 was_last = self.state["rid"] in (None, list(s.requests)[-1] if s.requests else None)
                 self.fill_requests(keep_sel=not was_last)
@@ -207,5 +208,20 @@ class LensApp(ViewMixin):
         self.root.after(30000, self.rescan_tick)
 
 
+SYSTEM_PYTHON = "/usr/bin/python3"
+
+
+def use_icon_fonts():
+    """A Python whose Tk lacks Xft (pyenv) draws the icons as blanks: restart in the system one."""
+    if os.path.realpath(sys.executable) == os.path.realpath(SYSTEM_PYTHON) or not os.path.exists(SYSTEM_PYTHON):
+        return
+    probe = tk.Tk()
+    fonts = probe.tk.call("tk::pkgconfig", "get", "fontsystem")
+    probe.destroy()
+    if str(fonts) == "x11" and not subprocess.run([SYSTEM_PYTHON, "-c", "import tkinter"], check=False).returncode:
+        os.execv(SYSTEM_PYTHON, [SYSTEM_PYTHON, os.path.abspath(sys.argv[0]), *sys.argv[1:]])
+
+
 def run_gui():
+    use_icon_fonts()
     LensApp().root.mainloop()

@@ -8,7 +8,7 @@ const fmt = (n) => Math.round(n).toLocaleString("en-US");
 const COLORS = ["#5aa9ff", "#ffb547", "#b18cff", "#3ddc97", "#ff6b81", "#38d6e8", "#ff8bd1", "#e2e86b", "#ff9259", "#8fd14f", "#c9a26b", "#9aa7bd"];
 const STRIP = "cc-token-lens:strip"; // sandbox.js adds the app prefix
 
-const worker = new Worker("worker.js");
+const worker = new Worker("worker.js", { type: "module" });
 const waiting = new Map();
 let seq = 0;
 worker.onmessage = ({ data }) => {
@@ -17,7 +17,7 @@ worker.onmessage = ({ data }) => {
   waiting.delete(data.id);
   data.error ? w.reject(new Error(data.error)) : w.resolve(data.ok);
 };
-worker.onerror = (e) => fail(new Error(e.message || "the Python worker did not start"));
+worker.onerror = (e) => fail(new Error("⚠ Worker: " + (e.message || "?")));
 const ask = (cmd, args) => new Promise((resolve, reject) => {
   waiting.set(++seq, { resolve, reject });
   worker.postMessage({ id: seq, cmd, args });
@@ -31,7 +31,7 @@ const run = (fn) => async (...a) => { $("error").hidden = true; try { await fn(.
 
 // ---- logs -----------------------------------------------------------------
 async function useEntries(entries, note) {
-  busy("Reading the logs…");
+  busy("⏳ Reading");
   S.sessions = (await ask("list", { entries })).sort((a, b) => b.mtime - a.mtime);
   $("status").textContent = note;
   $("forget").hidden = S.sample;
@@ -39,12 +39,11 @@ async function useEntries(entries, note) {
 }
 
 async function picked(entries) {
-  if (!entries.length) throw new Error("No .jsonl session log in what you picked. Claude Code keeps them in ~/.claude/projects.");
+  if (!entries.length) throw new Error("∅ Missing: *.jsonl · ~/.claude/projects");
   S.sample = false;
-  const n = entries.length === 1 ? "1 log" : `${fmt(entries.length)} logs`;
   let kept = false;
   try { kept = await store.save(entries); } catch { /* private window or full disk */ }
-  await useEntries(entries, `Your ${n}. ` + (kept ? "Kept in this browser only, until you press Forget." : "Too big to keep (or storage is off): pick again after a reload."));
+  await useEntries(entries, `${fmt(entries.length)} · ` + (kept ? "💾 Saved" : "⚠ Unsaved"));
 }
 
 async function sample() {
@@ -56,7 +55,7 @@ async function sample() {
     entries.push({ path, file, mtime: Date.now() - (i + 1) * 3600e3 });
   }
   S.sample = true;
-  await useEntries(entries, "Showing an invented sample. Pick your own logs above.");
+  await useEntries(entries, "⚗️ Sample");
 }
 
 const when = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -72,7 +71,7 @@ async function fillSessions() {
 async function openSession(path) {
   S.path = path;
   $("sessions").value = path;
-  busy(S.ready ? "Reading the session…" : "Starting Python in your browser…");
+  busy(S.ready ? "⏳ Reading" : "⏳ Starting");
   const rows = await ask("open", { path });
   S.ready = true;
   const none = !rows.length;
@@ -94,14 +93,14 @@ async function showRequest(rid) {
   for (const tr of $("requests").children) tr.classList.toggle("is-on", tr.dataset.rid === rid);
   const on = $("requests").querySelector("tr.is-on"), box = $("reqbox");
   if (on) box.scrollTop = on.offsetTop - box.clientHeight / 2;
-  busy("Splitting the request into parts…");
+  busy("⏳ Splitting");
   S.data = await ask("show", { rid, strip: $("strip").checked });
   const groups = S.data.rows.filter((r) => !r.parent);
   S.colors = Object.fromEntries(groups.map((g, i) => [g.id, COLORS[i % COLORS.length]]));
   $("summary").innerHTML = S.data.summary.map(([t, tag]) => `<p class="${tag}">${esc(t)}</p>`).join("");
   $("tree").innerHTML = groups.map((g) => groupHtml(g, S.data.rows.filter((r) => r.parent === g.id))).join("");
   $("partnote").textContent = S.data.note;
-  $("params").textContent = S.data.params ? "API params: " + JSON.stringify(S.data.params) : "";
+  $("params").textContent = S.data.params ? "Params: " + JSON.stringify(S.data.params) : "";
   const byName = Object.fromEntries(groups.map((g) => [g.text, S.colors[g.id]]));
   $("parts").innerHTML = S.data.parts.map((p, i) => partHtml({ ...p, color: byName[p.group] }, i)).join("");
   drawMap();
@@ -113,7 +112,7 @@ function groupHtml(g, items) {
     <ul>${items.map((r) => `<li><button class="list-row" data-group="${esc(g.text)}" data-label="${esc(r.text)}"><span>${esc(r.text)}</span><b>${esc(r.values[0])}</b></button></li>`).join("")}</ul></details>`;
 }
 
-const BASIS = { measured: "measured", deferred: "deferred: sent, not in context", overhead: "added by the API, measured once" };
+const BASIS = { measured: "✓ measured", deferred: "⊘ deferred", overhead: "+ overhead" };
 function partHtml(p, i) {
   return `<details class="blk card has-tone" data-i="${i}" id="blk-${i}" style="--tone:${p.color || "#9aa7bd"}"><summary><i class="dot"></i><span class="cat">${esc(p.group)}</span><span class="lab">${esc(p.label)}</span><span class="tok">${BASIS[p.kind] ? "" : "≈ "}${fmt(p.tokens)}${BASIS[p.kind] ? " · " + BASIS[p.kind] : ""}</span></summary><pre></pre></details>`;
 }
@@ -122,7 +121,7 @@ async function fillText(el) {
   const pre = el.querySelector("pre");
   if (!el.open || pre.textContent) return;
   const text = await ask("text", { i: +el.dataset.i });
-  pre.textContent = text.length > 60000 ? text.slice(0, 60000) + `\n… (${fmt(text.length - 60000)} more characters)` : text;
+  pre.textContent = text.length > 60000 ? text.slice(0, 60000) + `\n… +${fmt(text.length - 60000)}` : text;
 }
 
 function jump(group, label) {
@@ -163,5 +162,5 @@ run(async () => {
   let kept = [];
   try { kept = await store.load(); } catch { /* storage off */ }
   if (!kept.length) return sample();
-  await useEntries(kept, "Your logs from last time, kept in this browser only.");
+  await useEntries(kept, `${fmt(kept.length)} · 💾 Saved`);
 })();

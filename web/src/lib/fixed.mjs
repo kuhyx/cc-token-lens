@@ -1,8 +1,7 @@
 // Request blocks that cannot be removed, with the reason, the evidence and the
-// sources. Shown in the page under the block's text. Quotes checked 2026-11-28.
+// sources. Shown in the page under the block's text (badges: client/blocks.js). Quotes checked 2026-11-28.
 export const FIXED = {
   identity: {
-    badge: "can't be removed",
     why:
       "Claude Code adds this line to every request. Anthropic's API rejects Claude subscription logins " +
       "from anything other than Claude Code, and Anthropic has said it has safeguards against \"spoofing the " +
@@ -65,9 +64,6 @@ export const FIXED = {
     checked: "Quotes checked 2026-11-28.",
   },
   separateTool: {
-    icon: "🧩",
-    badge: "kept separate",
-    heading: "Why tools aren't merged into one definition.",
     why:
       "Bash, Read, Edit and Write (or the file tools alone, or Edit and Write, which both take file_path) could " +
       "be described as one tool, e.g. `File` with an `op` parameter, to drop the repeated schema wrapper. It isn't done because it saves almost nothing and " +
@@ -93,9 +89,6 @@ export const FIXED = {
     checked: "Decided 2026-11-29.",
   },
   deferOverhead: {
-    icon: "📏",
-    badge: "measured",
-    heading: "Where these tokens come from.",
     why:
       "Nothing in the request body: the API adds a flat block of its own whenever at least one tool has " +
       "defer_loading: true. The lens measures it on every capture by counting the request again without its " +

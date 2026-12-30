@@ -1,7 +1,9 @@
 // Runs the repo's own Python lens in Pyodide, away from the page, so a big log does not freeze it.
 // The log files stay File objects; only the one being looked at is copied into Python's memory.
+// a module worker: the shared Pyodide no longer runs in a classic one
+import { loadPyodide } from "/apps/shared/pyodide/pyodide.mjs";
+
 const PYODIDE = "/apps/shared/pyodide/";
-importScripts(PYODIDE + "pyodide.js");
 
 const PY = ["lens_site.py", "lens_session.py", "lens_breakdown.py", "lens_segments.py",
   "lens_util.py", "lens_proxy.py", "lens_gui_view.py"];
@@ -57,7 +59,7 @@ const commands = {
       const slice = f.size > 2 * cut ? new Blob([f.slice(0, cut), "\n", f.slice(f.size - cut)]) : f;
       py.FS.writeFile("/title.jsonl", new Uint8Array(await slice.arrayBuffer()));
       out.push({ path: e.path, size: f.size, mtime: e.mtime, title: lens.title("/title.jsonl") });
-      if (out.length % 100 === 0) postMessage({ progress: `Reading titles… ${out.length} of ${entries.length}` });
+      if (out.length % 100 === 0) postMessage({ progress: `⏳ ${out.length}/${entries.length}` });
     }
     return out;
   },

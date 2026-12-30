@@ -206,7 +206,7 @@ def auto(log=print, now=None):
             return 2 if now - since > ERROR_AFTER else 0
     cfg = load(CONFIG, {})
     if to_file(st, now) and cfg.get("board") and cfg.get("repo"):
-        title = f"First request is over the {BUDGET}-token budget: " + ", ".join(f"{m} {n}" for m, n in st["totals"].items())
+        title = f"Budget {BUDGET}: " + ", ".join(f"{m} {n}" for m, n in st["totals"].items())
         try:
             note = file_task(cfg, title, st["report"])
             st["task"] = {"at": now, "total": max(st["totals"].values()), "note": note}
