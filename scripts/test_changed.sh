@@ -12,7 +12,7 @@ while IFS= read -r f; do
             if [[ -e "tests/test_${name#lens_}.py" ]]; then
                 mods+=("test_${name#lens_}")
             else
-                exec python3 -m unittest discover -s tests
+                exec python3 scripts/test.py
             fi
             ;;
     esac

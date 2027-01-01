@@ -2,7 +2,7 @@
 
 ## Commands
 
-- test: `python3 -m unittest discover -s tests`
+- test: `python3 scripts/test.py`
 - run: n/a: collection of scripts, no single entry point
 - test-changed: `scripts/test_changed.sh`
 - lint: n/a: dropped (kuhy, 2026-11-27)
