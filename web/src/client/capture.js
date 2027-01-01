@@ -14,6 +14,15 @@ export async function loadFolders() {
 // (even a stale one, flagged `stale`) and refreshes it in the background. The newest call
 // wins: a slower answer to an older one (other folder or mode) is dropped.
 let seq = 0;
+// Under the wait nothing is reached, by pointer or by key (WCAG 2.4.12); focus then returns.
+let held = null;
+function cover(on) {
+  const main = document.querySelector("main");
+  if (on === main.inert) return;
+  if (on) held = document.activeElement;
+  main.inert = on;
+  if (!on) held?.focus?.({ preventScroll: true });
+}
 export async function captureNow(auto, useCache = false) {
   const my = ++seq, cwd = $("folder").value, mode = S.mode;
   S.busy = true; S.pending = null;
@@ -24,6 +33,7 @@ export async function captureNow(auto, useCache = false) {
   // the overlay only for a real wait: a cached answer arrives before it would show
   const overlay = auto ? null : setTimeout(() => { if (my !== seq) return;
     $("loading").innerHTML = '<app-progress aria-label="Capturing"></app-progress>'; $("loading").hidden = false;
+    cover(true);
   }, 150);
   $("error").hidden = true;
   const before = S.lastTotal;
@@ -56,7 +66,7 @@ export async function captureNow(auto, useCache = false) {
     try { S.setup = (await fetch("/api/setup?cwd=" + encodeURIComponent(S.cwd)).then((r) => r.json())).hash || S.setup; } catch {}
   } finally {
     clearTimeout(overlay);
-    if (my === seq) { $("loading").hidden = true; $("loading").replaceChildren(); S.busy = false; }
+    if (my === seq) { $("loading").hidden = true; $("loading").replaceChildren(); cover(false); S.busy = false; }
   }
   if (fromCache && my === seq) captureNow(fromCache);
 }

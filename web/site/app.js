@@ -26,10 +26,20 @@ const ask = (cmd, args) => new Promise((resolve, reject) => {
 const S = { sessions: [], path: null, rid: null, data: null, sample: false, colors: {} };
 
 const STEPS = ["Starting", "Reading", "Splitting"];
+// Under the wait nothing is reached, by pointer or by key (WCAG 2.4.12); focus then returns.
+let held = null;
+function cover(on) {
+  const main = document.querySelector("main");
+  if (on === main.inert) return;
+  if (on) held = document.activeElement;
+  main.inert = on;
+  if (!on) held?.focus?.({ preventScroll: true });
+}
 /** Shows the wait at this step, `done` (0 to 1) of it over; no step ends the wait. */
 function busy(step, done = 0) {
   const wait = $("loading");
   wait.hidden = !step;
+  cover(Boolean(step));
   if (!step) return wait.replaceChildren();
   // A new bar for each wait: it counts the time from when it is put on the page.
   const bar = wait.firstChild ?? wait.appendChild(document.createElement("app-progress"));

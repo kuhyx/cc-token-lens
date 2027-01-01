@@ -8,3 +8,11 @@ repos:
         language: system
         pass_filenames: false
         files: ^(CLAUDE\.md|AGENTS\.md|scripts/test_changed\.sh)$|(^|/)(AndroidManifest\.xml|build\.gradle(\.kts)?|strings\.xml|pubspec\.yaml|repo-contract\.toml|[^/]+\.desktop|package\.json|assets/icon/[^/]+\.png)$|\.(dart|css|scss|html|astro|svelte|vue|tsx|jsx)$
+
+      # Builds both pages and checks them: WCAG 2.2 AAA ([wcag] in repo-contract.toml).
+      - id: agent-ready
+        name: AgentReady (website build output)
+        entry: scripts/check_agent_ready.sh
+        language: system
+        pass_filenames: false
+        files: '^(web/|lens_.*\.py$|repo-contract\.toml$|scripts/(serve_wcag\.mjs|build_site_app\.sh)$)'

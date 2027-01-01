@@ -17,3 +17,13 @@ label = "TokenLens"
 names = ["Token Lens", "Claude Code", 'claude "Implement']
 content = ["web/site/sample.py", "web/src/lib/fixed.mjs", "claude_setup/files/cc_asks.py"]
 reason = "sample.py is an invented session log; fixed.mjs is the reading text and quoted sources under a block; cc_asks.py writes a note file that Claude reads"
+
+# Both pages are checked against WCAG 2.2 AAA: the local app (served with an
+# invented capture) and the browser version, copied under /site/.
+[wcag]
+build = "bash scripts/build_site_app.sh && cd web && pnpm install --frozen-lockfile && pnpm build && cp -r ../build/site dist/client/site"
+serve = "node scripts/serve_wcag.mjs"
+url = "http://127.0.0.1:8976"
+pages = ["/", "/site/index.html"]
+# Look again once the wait is over: the browser version reads its sample first.
+scenes = ["await new Promise((done) => { const end = Date.now() + 25000; const look = () => document.querySelector('#loading[hidden]') && !document.querySelector('#result[hidden]') || Date.now() > end ? done() : setTimeout(look, 200); look(); })"]
