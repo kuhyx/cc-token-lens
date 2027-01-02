@@ -3,7 +3,7 @@ import { FIXED } from "../lib/fixed.mjs";
 import { CATS } from "../lib/segment.mjs";
 import { $, S, esc, fmt } from "./state.js";
 
-// The pill on a block that stays in the request, by its `fixed` key.
+// The mark on a block that stays in the request, by its `fixed` key.
 const BADGES = {
   identity: ["🔒", "required"],
   separateTool: ["🧩", "separate"],
@@ -17,7 +17,7 @@ function blockHtml(p) {
   const fx = p.fixed && FIXED[p.fixed];
   return `<details class="blk card has-tone" id="blk-${p.i}" style="--tone:${col}" ${open ? "open" : ""}>
     <summary><i class="dot"></i><span class="cat">${esc(CATS[p.cat].name)}</span><span class="lab">${esc(p.label)}</span>
-      ${fx ? `<span class="pill is-warning">${BADGES[p.fixed].join(" ")}</span>` : ""}
+      ${fx ? `<span><i class="dot is-warning"></i> ${BADGES[p.fixed].join(" ")}</span>` : ""}
       <span class="where">${esc(p.where)}</span><span class="tok">${p.zero ? "0 · ⊘ deferred" : (p.exactTok != null ? "" : "≈ ") + fmt(p.tok)}</span></summary>
     <pre>${esc(text)}</pre>${fx ? fixedHtml(fx) : ""}</details>`;
 }
